@@ -19,7 +19,7 @@ final class KeyRouterTests: XCTestCase {
 
     private func armedRouter() -> KeyRouter {
         var router = KeyRouter()
-        router.setArmed(true, capsLockOn: false)
+        router.setArmed(true)
         return router
     }
 
@@ -65,7 +65,7 @@ final class KeyRouterTests: XCTestCase {
     func testReleaseFollowsAKeyPressedWhileArmed() {
         var router = armedRouter()
         _ = router.route(.keyDown(keyCode: keyA, isRepeat: false), flags: noModifiers)
-        router.setArmed(false, capsLockOn: false)
+        router.setArmed(false)
         let up = router.route(.keyUp(keyCode: keyA), flags: noModifiers)
         XCTAssertTrue(up.consume)
         XCTAssertEqual(codes(up), ["-KeyA"])
@@ -125,13 +125,23 @@ final class KeyRouterTests: XCTestCase {
         XCTAssertEqual(router.route(.flagsChanged(keyCode: commandLeft), flags: noModifiers), .pass)
     }
 
-    func testCapsLockIsForwardedOncePerStateChange() {
+    func testFlagsChangedForCapsLockIsOnlySwallowed() {
         var router = armedRouter()
-        let on = router.route(.flagsChanged(keyCode: capsLock), flags: [.capsLock])
-        XCTAssertEqual(codes(on), ["+CapsLock", "-CapsLock"])
-        XCTAssertEqual(router.route(.flagsChanged(keyCode: capsLock), flags: [.capsLock]), .swallow)
-        let off = router.route(.flagsChanged(keyCode: capsLock), flags: [])
-        XCTAssertEqual(codes(off), ["+CapsLock", "-CapsLock"])
+        for flags in [[.capsLock], [.capsLock], []] as [Flags] {
+            XCTAssertEqual(router.route(.flagsChanged(keyCode: capsLock), flags: flags), .swallow)
+        }
+        router.setArmed(false)
+        XCTAssertEqual(router.route(.flagsChanged(keyCode: capsLock), flags: [.capsLock]), .pass)
+    }
+
+    func testKeysHeldWhenLeavingDoNotTypeIntoTheList() {
+        var router = armedRouter()
+        _ = router.route(.keyDown(keyCode: keyA, isRepeat: false), flags: noModifiers)
+        router.setArmed(false)
+        XCTAssertEqual(router.releaseHeldKeys(eatRest: true).map(\.entry.code), ["KeyA"])
+        XCTAssertEqual(router.route(.keyDown(keyCode: keyA, isRepeat: true), flags: noModifiers), .swallow)
+        XCTAssertEqual(router.route(.keyUp(keyCode: keyA), flags: noModifiers), .swallow)
+        XCTAssertEqual(router.route(.keyDown(keyCode: keyA, isRepeat: false), flags: noModifiers), .pass)
     }
 
     func testOnlyPlainCommandVAsksForANativePaste() {
@@ -153,6 +163,14 @@ final class KeyRouterTests: XCTestCase {
         for nxKey in [18, 20] {
             XCTAssertEqual(codes(router.route(.media(nxKey: nxKey, down: true, isRepeat: false), flags: noModifiers)), ["+MediaTrackPrevious"])
         }
+    }
+
+    func testHeldMediaKeyIsReleasedWhenCaptureStops() {
+        var router = armedRouter()
+        _ = router.route(.media(nxKey: 0, down: true, isRepeat: false), flags: noModifiers)
+        XCTAssertEqual(router.releaseHeldKeys().map { $0.entry.code }, ["AudioVolumeUp"])
+        XCTAssertTrue(router.releaseHeldKeys().isEmpty)
+        XCTAssertFalse(router.route(.media(nxKey: 0, down: true, isRepeat: true), flags: noModifiers).consume)
     }
 
     func testLeftAndRightModifiersAreToldApart() {

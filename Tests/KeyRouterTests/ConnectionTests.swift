@@ -1,0 +1,469 @@
+import AppKit
+import WebKit
+import XCTest
+@testable import CokacRemoteViewer
+
+/// 연결 → 끊기 → 다시 연결. 창을 화면에 올리지 않고, 이 Mac 의 키보드 · 단축키 · 클립보드 ·
+/// 보안 입력을 건드리지 않는다.
+final class ConnectionTests: XCTestCase {
+    private var host: FakeHost!
+    private var folder: URL!
+    private var viewer: ViewerController!
+    private var capture: KeyCapture!
+    private var clipboard: NSPasteboard!
+    /// 이 앱이 쥔 보안 입력을 흉내 낸다.
+    private var secureInputOn = false
+    private var accessibilityTrusted = true
+    private var eventTapEnabled = true
+    private var shortcutRestores = 0
+
+    override func setUpWithError() throws {
+        _ = NSApplication.shared
+        host = try FakeHost()
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("viewer-\(UUID().uuidString)")
+        clipboard = NSPasteboard(name: .init("remote-viewer-test-\(UUID().uuidString)"))
+        capture = KeyCapture(simulated: true, secureInput: .init(
+            isOn: { [unowned self] in self.secureInputOn }, ownerPID: { getpid() },
+            releaseOwn: { [unowned self] in self.secureInputOn = false }),
+            trusted: { [unowned self] in self.accessibilityTrusted },
+            simulatedTapEnabled: { [unowned self] in self.eventTapEnabled },
+            restoreShortcuts: { [unowned self] in self.shortcutRestores += 1 })
+        viewer = makeViewer()
+        capture.setAppActive(true)
+    }
+
+    override func tearDown() {
+        viewer.disconnect()
+        wait("떠남") { self.viewer.leaving.isEmpty }
+        clipboard.releaseGlobally()
+        host.stop()
+        viewer = nil
+    }
+
+    private func makeViewer(isThisMac: @escaping (String) -> Bool = { _ in false }) -> ViewerController {
+        let made = ViewerController(store: ServerStore(file: folder.appendingPathComponent("servers.json")), capture: capture,
+                                    dataStore: .nonPersistent(), clipboard: clipboard, isThisMac: isThisMac)
+        capture.onForward = { [weak made] script, release in made?.forward(script, release: release) }
+        capture.onStateChange = { [weak made] in made?.captureStateChanged() }
+        return made
+    }
+
+    private func wait(_ what: String, _ seconds: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line,
+                      until done: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            if Date() > end { return XCTFail("기다리다 지침: \(what)", file: file, line: line) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+    }
+
+    /// 창이 화면에 없어 키 창이 될 수 없으므로 그 값만 대신 준다.
+    private func focus() { capture.setViewerFocused(true) }
+
+    private func js(_ script: String, in webView: WKWebView) -> Any? {
+        var result: Any??
+        webView.evaluateJavaScript(script) { value, _ in result = .some(value) }
+        wait("스크립트") { result != nil }
+        return result!
+    }
+
+    private func connectWithCode() {
+        viewer.connect(text: host.origin.absoluteString + "t/" + FakeHost.code)
+        wait("원격 화면") { self.viewer.current?.remoteShowing == true }
+        focus()
+        XCTAssertTrue(capture.armed)
+    }
+
+    private var deleted: [String] { host.requests.filter { $0.method == "DELETE" }.map(\.path) }
+
+    // MARK: -
+
+    func testConnectDisconnectConnectAgain() throws {
+        connectWithCode()
+        let first = try XCTUnwrap(viewer.current)
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), [FakeHost.code], "코드는 한 번만 넣는다")
+
+        // Shift 와 A 를 누른 채 끊는다.
+        capture.process(.flagsChanged(keyCode: 56), flags: .init(rawValue: 0x0002_0102))
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: .init(rawValue: 0x0002_0102))
+        viewer.disconnect()
+
+        // 기다리지 않은 바로 이 자리에서: 가로채기가 꺼졌고, 목록이 보이고, 입력 대상이 목록 쪽이다.
+        XCTAssertFalse(capture.armed)
+        XCTAssertNil(viewer.currentID)
+        XCTAssertFalse(viewer.list.isHidden)
+        XCTAssertNil(first.webView.window, "떠나는 웹 화면이 창에 남아 있다")
+        XCTAssertTrue((viewer.window.firstResponder as? NSView)?.isDescendant(of: viewer.list) == true)
+        XCTAssertFalse(capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: []), "목록에서 친 키를 삼켰다")
+        XCTAssertEqual(viewer.leaving.count, 1)
+
+        wait("떠남") { self.viewer.leaving.isEmpty }
+        wait("세션 삭제") { self.deleted == ["/api/sessions/s2"] }
+        let keys = host.requests.filter { $0.path == "/api/key" }.map(\.body)
+        XCTAssertEqual(Set(keys), ["s2 +ShiftLeft shift", "s2 +KeyA shift", "s2 -KeyA", "s2 -ShiftLeft"])
+        XCTAssertFalse(capture.armed)
+        XCTAssertTrue(viewer.window.toolbar?.isVisible == false)
+
+        // 다시 연결: 쿠키가 남아 코드를 묻지 않는다.
+        viewer.connect(text: host.origin.absoluteString)
+        wait("두 번째 원격 화면") { self.viewer.current?.remoteShowing == true }
+        let second = try XCTUnwrap(viewer.current)
+        XCTAssertNotEqual(second.id, first.id)
+        XCTAssertFalse(second.webView === first.webView)
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.count, 1)
+        XCTAssertTrue(capture.armed)
+    }
+
+    func testLateMessagesFromALeftConnectionAreIgnored() throws {
+        connectWithCode()
+        let old = try XCTUnwrap(viewer.current)
+        viewer.disconnect()
+
+        func late() {
+            old.receive(PageBridge.stateHandler, ["remote": true, "login": false])
+            old.receive(PageBridge.clipboardHandler, ["text": "늦은 글"])
+            old.webView(old.webView, didStartProvisionalNavigation: nil)
+            old.webView(old.webView, didCommit: nil)
+            old.webView(old.webView, didFail: nil, withError: URLError(.timedOut))
+            old.webView(old.webView, didFailProvisionalNavigation: nil, withError: URLError(.cannotConnectToHost))
+        }
+        late()
+        XCTAssertFalse(capture.armed)
+        XCTAssertFalse(capture.remoteInFront)
+        XCTAssertFalse(viewer.screenVisible)
+        XCTAssertNil(viewer.list.message)
+        XCTAssertNil(clipboard.string(forType: .string))
+        XCTAssertNil(old.localClipboardText())
+
+        // 같은 서버에 다시 붙은 뒤에 와도 같다. 새 연결은 아직 로그인 전이라 가로채면 안 된다.
+        viewer.connect(text: host.origin.absoluteString)
+        late()
+        XCTAssertFalse(capture.armed)
+        XCTAssertNil(viewer.list.message)
+        XCTAssertNotNil(viewer.currentID)
+        wait("새 원격 화면") { self.viewer.current?.remoteShowing == true }
+        old.receive(PageBridge.stateHandler, ["remote": false, "login": true])
+        XCTAssertTrue(capture.armed, "옛 연결이 새 연결의 가로채기를 껐다")
+    }
+
+    func testCodeLeavesNoTrace() throws {
+        viewer.list.addressField.stringValue = host.origin.absoluteString + "t/" + FakeHost.code
+        connectWithCode()
+        let session = try XCTUnwrap(viewer.current)
+        XCTAssertNil(session.code)
+        let history = session.webView.backForwardList
+        for item in history.backList + [try XCTUnwrap(history.currentItem)] + history.forwardList {
+            XCTAssertEqual(item.url, host.origin)
+            XCTAssertEqual(item.initialURL, host.origin)
+        }
+        XCTAssertFalse(host.requests.contains { $0.path.contains(FakeHost.code) }, "코드가 든 주소를 열었다")
+        XCTAssertFalse((viewer.window.title + viewer.window.subtitle).contains(FakeHost.code))
+        XCTAssertEqual(viewer.list.addressField.stringValue, "")
+        wait("최근 접속") { !self.viewer.store.recent.isEmpty }
+        XCTAssertEqual(viewer.store.recent, [host.origin.absoluteString])
+        XCTAssertFalse(try String(contentsOf: viewer.store.file, encoding: .utf8).contains(FakeHost.code))
+        Log.flush()
+        let log = try String(contentsOf: Log.url, encoding: .utf8)
+        XCTAssertTrue(log.contains("access code entered once"), "기록을 엉뚱한 곳에서 읽고 있다")
+        XCTAssertFalse(log.contains(FakeHost.code))
+    }
+
+    /// 틀린 코드는 한 번만 넣고 사람에게 맡긴다. 안내가 뜨고, 끊으면 남은 보안 입력이 꺼진다.
+    func testWrongCodeIsTriedOnceThenDisconnectAtTheForm() throws {
+        viewer.connect(text: host.origin.absoluteString + "?token=wrong")
+        wait("코드 확인") { self.host.requests.contains { $0.path == "/api/auth" } }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), ["wrong"])
+        XCTAssertEqual(viewer.current?.loginShowing, true)
+        XCTAssertEqual(viewer.window.subtitle, ViewerController.codeHint)
+        focus()
+        XCTAssertFalse(capture.armed, "로그인 양식에서는 이 Mac 이 키를 받아야 한다")
+
+        secureInputOn = true
+        capture.checkHealth()
+        XCTAssertTrue(secureInputOn, "양식에 암호를 치는 동안은 두어야 한다")
+        viewer.disconnect()
+        XCTAssertFalse(secureInputOn)
+        XCTAssertEqual(viewer.window.subtitle, "")
+    }
+
+    /// 양식이 뜨기 전에 끊으면 메모리의 코드도 사라지고, 다음 연결에 쓰이지 않는다.
+    func testUnusedCodeIsDroppedOnDisconnect() throws {
+        let slow = try FakeHost(delay: 0.5)
+        defer { slow.stop() }
+        viewer.connect(text: slow.origin.absoluteString + "t/" + FakeHost.code)
+        let session = try XCTUnwrap(viewer.current)
+        XCTAssertEqual(session.code, FakeHost.code)
+        wait("요청") { !slow.requests.isEmpty }
+        viewer.disconnect()
+        XCTAssertNil(session.code)
+        wait("떠남") { self.viewer.leaving.isEmpty }
+        viewer.connect(text: slow.origin.absoluteString)
+        wait("로그인 양식") { self.viewer.current?.loginShowing == true }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertFalse(slow.requests.contains { $0.path == "/api/auth" })
+    }
+
+    func testSwitchingServersLeavesTheOldOneFirst() throws {
+        connectWithCode()
+        let other = try FakeHost()
+        defer { other.stop() }
+        viewer.connect(server: Server(name: "둘째", address: other.origin.absoluteString, kind: .windows))
+        XCTAssertFalse(capture.armed)
+        XCTAssertEqual(capture.languageKey, .lang1)
+        XCTAssertTrue(viewer.window.title.hasPrefix("둘째"))
+        // 쿠키는 포트를 가리지 않아 같은 루프백의 둘째 호스트는 코드를 묻지 않는다.
+        wait("둘째의 화면") { self.viewer.current?.remoteShowing == true }
+        XCTAssertEqual(other.requests.filter { $0.path == "/" }.count, 1)
+        XCTAssertEqual(deleted.count, 1)
+        XCTAssertTrue(viewer.leaving.isEmpty)
+    }
+
+    /// 새로고침도 새 연결이다. 호스트는 앞 세션의 삭제를 새 페이지 요청보다 먼저 받는다.
+    func testReloadDeletesBeforeLoading() throws {
+        connectWithCode()
+        let old = viewer.currentID
+        viewer.reload()
+        wait("새 화면") { self.viewer.current?.remoteShowing == true }
+        XCTAssertNotEqual(viewer.currentID, old)
+        let lines = host.requests.map { $0.method + " " + $0.path }
+        let delete = try XCTUnwrap(lines.firstIndex { $0.hasPrefix("DELETE") })
+        let pages = lines.indices.filter { lines[$0] == "GET /" }
+        XCTAssertEqual(pages.count, 2)
+        XCTAssertLessThan(delete, pages[1])
+    }
+
+    /// 목록을 보는 동안 연결은 살아 있고 키는 이 Mac 의 것이다.
+    func testListWhileConnected() throws {
+        connectWithCode()
+        let session = try XCTUnwrap(viewer.current)
+        capture.process(.flagsChanged(keyCode: 55), flags: .init(rawValue: 0x0010_0108))
+        viewer.showList()
+        XCTAssertFalse(capture.armed)
+        XCTAssertFalse(capture.remoteInFront)
+        XCTAssertFalse(viewer.list.isHidden)
+        XCTAssertTrue(session.webView.isHidden)
+        wait("뗌") { self.host.requests.contains { $0.body.hasSuffix("-MetaLeft") } }
+        // 페이지가 다시 「보이는 중」이라 해도 목록에서는 가로채지 않는다.
+        session.receive(PageBridge.stateHandler, ["remote": true, "login": false, "generation": session.inputGeneration])
+        XCTAssertFalse(capture.armed)
+
+        viewer.connect(text: host.origin.absoluteString)
+        XCTAssertTrue(viewer.current === session, "같은 서버를 고르면 그 화면으로 돌아간다")
+        XCTAssertTrue(capture.armed)
+        XCTAssertTrue(deleted.isEmpty)
+    }
+
+    func testRefusesThisMac() {
+        viewer = makeViewer(isThisMac: { $0 == "127.0.0.1" })
+        viewer.connect(text: host.origin.absoluteString)
+        wait("거절") { self.viewer.current == nil }
+        XCTAssertTrue(viewer.list.message?.contains("이 Mac 자신의 주소") == true)
+        wait("떠남") { self.viewer.leaving.isEmpty }
+        XCTAssertTrue(host.requests.isEmpty, "거절하기 전에 이미 붙었다")
+    }
+
+    func testFailureReturnsToTheListWithoutTheAddress() {
+        let port = host.origin.port!
+        host.stop()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        viewer.connect(text: "http://127.0.0.1:\(port)/t/\(FakeHost.code)")
+        wait("실패") { self.viewer.current == nil }
+        XCTAssertFalse(viewer.list.isHidden)
+        XCTAssertNotNil(viewer.list.message)
+        XCTAssertFalse(viewer.list.message!.contains(FakeHost.code))
+        XCTAssertTrue(viewer.store.recent.isEmpty, "열리지 않은 주소는 최근 접속에 남기지 않는다")
+    }
+
+    /// 페이지가 멎어 있어도 끊기는 그 자리에서 되고, 정한 시간 안에 버려진다.
+    func testHungPageStillDisconnects() throws {
+        connectWithCode()
+        viewer.current?.evaluate("for (;;) {}")
+        let began = Date()
+        viewer.disconnect()
+        XCTAssertFalse(capture.armed)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
+        wait("버림", 4) { self.viewer.leaving.isEmpty }
+    }
+
+    /// 실제 웹 화면이 받는 KeyboardEvent 로 조합을 본다. 페이지 요소 전체 화면은 꺼져 있다.
+    func testPageReceivesACleanCombo() throws {
+        connectWithCode()
+        let webView = try XCTUnwrap(viewer.current?.webView)
+        capture.process(.flagsChanged(keyCode: 56), flags: .init(rawValue: 0x0003_0102))
+        capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: .init(rawValue: 0x0003_0102))
+        XCTAssertEqual(js("keys", in: webView) as? [String], [
+            "+ShiftLeft shift", "-ShiftLeft", "+ControlLeft ctrl", "+AltLeft ctrl alt", "+Space ctrl alt",
+            "-Space ctrl alt", "-AltLeft ctrl", "-ControlLeft", "+ShiftLeft shift",
+        ])
+        XCTAssertNotEqual(js("!!document.fullscreenEnabled", in: webView) as? Bool, true)
+    }
+
+    func testQuitWaitsForTheHostToLetGo() {
+        connectWithCode()
+        var done = false
+        viewer.leaveForQuit { done = true }
+        XCTAssertFalse(done)
+        wait("끝낼 준비") { done }
+        wait("세션 삭제") { self.deleted.count == 1 }
+    }
+
+    /// 켤 때 저절로 연결하지 않는다. 최근 접속이 있어도 같다.
+    func testCaptureRequiresPictureAndReliableInputAndReleasesBeforeResuming() throws {
+        connectWithCode()
+        let webView = try XCTUnwrap(viewer.current?.webView)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [])
+        XCTAssertEqual(js("keys", in: webView) as? [String], ["+KeyA"])
+
+        // 연결 안내가 아직 나타나지 않은 짧은 단절이다. 같은 채널이 되살아날 수 있다.
+        _ = js("transport('disconnected', 'open')", in: webView)
+        wait("단절 때 가로채기 해제", 2) { !self.capture.armed }
+        XCTAssertFalse(capture.remoteInFront)
+        XCTAssertFalse(capture.process(.keyUp(keyCode: 0), flags: [], viaApp: true))
+        XCTAssertEqual(js("keys", in: webView) as? [String], ["+KeyA"])
+        _ = js("transport('connected', 'open')", in: webView)
+        wait("다시 가로채기") { self.capture.armed }
+        XCTAssertFalse(capture.process(.keyDown(keyCode: 0, isRepeat: true), flags: []))
+        capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: [])
+        XCTAssertEqual(js("keys", in: webView) as? [String], ["+KeyA", "-KeyA", "+KeyS"])
+
+        let interruptions = [
+            ("transport('connected', 'closed')", "transport('connected', 'open')"),
+            ("receiverTrack = null; peer.dispatchEvent(new Event('connectionstatechange'))",
+             "receiverTrack = oldTrack; peer.dispatchEvent(new Event('connectionstatechange'))"),
+            ("$('screen').readyState = 0; $('screen').dispatchEvent(new Event('emptied'))",
+             "$('screen').readyState = 2; $('screen').dispatchEvent(new Event('loadeddata'))"),
+            ("$('connection').hidden = false", "$('connection').hidden = true"),
+            ("$('connection').classList.add('failed'); $('connection').hidden = false", "$('connection').hidden = true"),
+            ("$('authForm').hidden = $('connection').hidden = false", "$('authForm').hidden = $('connection').hidden = true"),
+        ]
+        for (interrupt, recover) in interruptions {
+            _ = js(interrupt, in: webView)
+            wait(interrupt, 2) { !self.capture.armed }
+            XCTAssertFalse(capture.process(.keyDown(keyCode: 2, isRepeat: false), flags: [], viaApp: true))
+            _ = js(recover, in: webView)
+            wait(recover) { self.capture.armed }
+        }
+    }
+
+    func testRevokedAccessibilityPassesLocalKeysAndRestoresShortcuts() throws {
+        connectWithCode()
+        let webView = try XCTUnwrap(viewer.current?.webView)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [])
+        XCTAssertEqual(js("keys", in: webView) as? [String], ["+KeyA"])
+        let prior = shortcutRestores
+
+        accessibilityTrusted = false
+        XCTAssertFalse(capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: [], viaApp: true))
+        XCTAssertFalse(capture.armed)
+        XCTAssertFalse(capture.tapInstalled)
+        XCTAssertEqual(shortcutRestores, prior + 1)
+        XCTAssertTrue(viewer.window.subtitle.contains("손쉬운 사용 권한"))
+        XCTAssertEqual(js("keys", in: webView) as? [String], ["+KeyA", "-KeyA"])
+        XCTAssertFalse(capture.installTapIfPossible(prompt: false))
+
+        accessibilityTrusted = true
+        XCTAssertTrue(capture.installTapIfPossible(prompt: false))
+        XCTAssertTrue(capture.armed)
+        eventTapEnabled = false
+        capture.checkHealth()
+        XCTAssertFalse(capture.armed)
+        XCTAssertFalse(capture.tapInstalled)
+        XCTAssertEqual(shortcutRestores, prior + 2)
+        XCTAssertTrue(viewer.window.subtitle.contains("가로채기를 복구"))
+        XCTAssertFalse(capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: [], viaApp: true))
+
+        eventTapEnabled = true
+        XCTAssertTrue(capture.installTapIfPossible(prompt: false))
+        XCTAssertTrue(capture.armed)
+        XCTAssertEqual(viewer.window.subtitle, "")
+        XCTAssertTrue(capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: [], viaApp: true))
+    }
+
+    func testWebProcessExitOnListDisconnectsWithoutReopeningScreen() throws {
+        connectWithCode()
+        let session = try XCTUnwrap(viewer.current)
+        viewer.showList()
+        session.webViewWebContentProcessDidTerminate(session.webView)
+        XCTAssertNil(viewer.current)
+        XCTAssertFalse(viewer.list.isHidden)
+        XCTAssertFalse(viewer.screenVisible)
+        XCTAssertFalse(capture.armed)
+        XCTAssertTrue(viewer.list.message?.contains("프로세스가 꺼져") == true)
+        wait("떠남") { self.viewer.leaving.isEmpty }
+        XCTAssertNil(viewer.current)
+        XCTAssertEqual(host.requests.filter { $0.path == "/" }.count, 1)
+    }
+
+    private func failBeforeLogin() throws {
+        let session = try XCTUnwrap(viewer.current)
+        session.webView(session.webView, didFailProvisionalNavigation: nil, withError: URLError(.timedOut))
+        XCTAssertNil(viewer.current)
+        XCTAssertFalse(viewer.list.message?.contains(FakeHost.code) ?? true)
+        XCTAssertNil(session.code)
+    }
+
+    private func retryFromList() throws {
+        func retryButton(in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == "다시 시도" { return button }
+            return view.subviews.lazy.compactMap(retryButton).first
+        }
+        let button = try XCTUnwrap(retryButton(in: viewer.list))
+        XCTAssertTrue(NSApp.sendAction(button.action!, to: button.target, from: button))
+    }
+
+    func testFailureKeepsUnusedCodeForOneExplicitRetry() throws {
+        viewer.connect(text: host.origin.absoluteString + "t/" + FakeHost.code)
+        try failBeforeLogin()
+        try retryFromList()
+        wait("재시도에서 로그인") { self.viewer.current?.remoteShowing == true }
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), [FakeHost.code])
+        XCTAssertNil(viewer.current?.code)
+    }
+
+    func testSecondFailureDiscardsRetryCode() throws {
+        viewer.connect(text: host.origin.absoluteString + "t/" + FakeHost.code)
+        try failBeforeLogin()
+        try retryFromList()
+        try failBeforeLogin()
+        try retryFromList()
+        wait("코드가 없는 로그인 화면") { self.viewer.current?.loginShowing == true }
+        XCTAssertTrue(host.requests.filter { $0.path == "/api/auth" }.isEmpty)
+    }
+
+    func testSIGTERMUsesQuitPathAndSendsSessionDeletion() {
+        connectWithCode()
+        let delegate = AppDelegate(viewer: viewer)
+        var reply: NSApplication.TerminateReply?
+        var done = false
+        let prior = signal(SIGTERM, SIG_IGN)
+        defer { signal(SIGTERM, prior) }
+        delegate.installTerminationSignalHandlers(signals: [SIGTERM]) { [weak delegate] in
+            reply = delegate?.prepareToTerminate { done = true }
+        }
+        // 시험 프로세스에만 보낸다. 종료 응답은 시험이 받아 이 프로세스를 계속 둔다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { kill(getpid(), SIGTERM) }
+        wait("종료 준비") { reply != nil }
+        XCTAssertEqual(reply, .terminateLater)
+        XCTAssertFalse(capture.armed)
+        wait("종료 응답", 2) { done }
+        wait("루프백 호스트의 삭제 요청") { self.deleted == ["/api/sessions/s2"] }
+    }
+
+    func testDoesNotConnectOnLaunch() throws {
+        try viewer.store.addRecent(host.origin.absoluteString)
+        viewer = makeViewer()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertNil(viewer.current)
+        XCTAssertTrue(host.requests.isEmpty)
+    }
+
+    /// 권한이 없으면 연결하지 않는다.
+    func testAsksBeforeConnecting() {
+        var asked: [String] = []
+        viewer.mayConnect = { asked.append($0.name); return false }
+        viewer.connect(text: host.origin.absoluteString)
+        XCTAssertEqual(asked, ["127.0.0.1"])
+        XCTAssertNil(viewer.current)
+    }
+}

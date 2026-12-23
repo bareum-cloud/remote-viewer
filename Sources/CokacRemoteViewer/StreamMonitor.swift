@@ -11,6 +11,29 @@ enum StreamMonitor {
       const delta = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a >= b ? a - b : null;
       let active = null, serial = 0, lastTick = performance.now();
 
+      function inputOpen(s) {
+        return s?.pc.connectionState === 'connected' && s.channel.readyState === 'open';
+      }
+
+      // 채널이 닫히면 호스트가 세션을 정리한다. 같은 채널이 잠깐 끊긴 경우에만
+      // 보관한 키 뗌을 다음 누름보다 먼저 보낸다.
+      function inputChanged() {
+        const s = active;
+        if (inputOpen(s)) s.releases.splice(0).forEach(release => release());
+        window.dispatchEvent(new Event('trv-input-state'));
+      }
+
+      window.trvInput = {
+        generation: () => active?.id ?? 0,
+        open: track => inputOpen(active) && active.pc.getReceivers().some(receiver => receiver.track === track),
+        release(id, run) {
+          const s = active;
+          if (!s || s.id !== id || !['open', 'connecting'].includes(s.channel.readyState)) return;
+          if (inputOpen(s)) run();
+          else s.releases.push(run);
+        }
+      };
+
       // TailRTC's optional playout-delay extension (min=0, max<=350 ms)
       // lets libwebrtc switch to immediate rendering when the page resets
       // jitterBufferTarget. WebKit's prerender queue rejects timestamp zero
@@ -291,14 +314,19 @@ enum StreamMonitor {
         if (channel.label !== 'input') return channel;
         if (active) unwatch(active);
         const id = ++serial;
-        const s = active = {pc:this, channel, epoch:0, log:line => log('pc' + id + ' ' + line)};
+        const s = active = {id, pc:this, channel, releases:[], epoch:0, log:line => log('pc' + id + ' ' + line)};
         reset(s, 'open');
         s.log('monitor started');
         this.addEventListener('connectionstatechange', () => {
           if (active !== s) return;
           s.log('state=' + this.connectionState + ' ice=' + this.iceConnectionState);
           reset(s, 'connection');
+          inputChanged();
         });
+        for (const name of ['open', 'closing', 'close']) {
+          channel.addEventListener(name, () => { if (active === s) inputChanged(); });
+        }
+        inputChanged();
         return channel;
       };
       document.addEventListener('visibilitychange', () => {
@@ -306,6 +334,8 @@ enum StreamMonitor {
         active.log('visibility=' + document.visibilityState);
         reset(active, 'visibility');
       });
+      // close() 는 상태 이벤트를 내지 않을 수 있고, 영상 소스 교체도 별도로 확인한다.
+      setInterval(inputChanged, 200);
       setInterval(() => {
         // No connection to watch: keep the clock current, so the first tick of the next
         // connection does not report the wait as a timer delay.

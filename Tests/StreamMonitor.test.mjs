@@ -22,7 +22,7 @@ function setup(rvfc = true) {
   });
   if (rvfc) video.requestVideoFrameCallback = fn => { callback=fn; return 1; };
   const stats = {id:'v', kind:'video', type:'inbound-rtp', framesDecoded:10, framesReceived:10, bytesReceived:1000};
-  const channel = {label:'input', readyState:'open', bufferedAmount:0, send:msg=>sent.push(msg)};
+  const channel = Object.assign(new EventTarget(), {label:'input', readyState:'open', bufferedAmount:0, send:msg=>sent.push(msg)});
   class Peer extends EventTarget {
     connectionState='connected';
     createDataChannel(label) { return label === 'input' ? channel : {label}; }
@@ -31,11 +31,11 @@ function setup(rvfc = true) {
   }
   const listeners = {};
   const window = {fetch:(url,options)=>options, RTCPeerConnection:Peer, webkit:{messageHandlers:{trvStats:{postMessage:m=>logs.push(m.line)}}},
-    addEventListener:(name,fn)=>listeners[name]=fn};
+    addEventListener:(name,fn)=>listeners[name]=fn, dispatchEvent:event=>listeners[event.type]?.(event)};
   const document = Object.assign(new EventTarget(), {
     hidden:false, hasFocus:()=>true, getElementById:id=>({stage,screen:video,connection:overlay})[id]
   });
-  vm.runInNewContext(script, {window, document, AbortController, performance:{now:()=>now}, setInterval:fn=>tick=fn});
+  vm.runInNewContext(script, {window, document, AbortController, Event, performance:{now:()=>now}, setInterval:(fn,ms)=>{ if(ms===1000) tick=fn; }});
   const pc = new Peer();
   assert.equal(pc.createDataChannel('input'), channel);
   pc.createDataChannel('mouse');
@@ -220,4 +220,30 @@ test('answer and receiver targets are logged on change, without SDP data',async(
   assert.equal(m.logs.filter(l=>l.includes('timing playoutDelay=off')).length,2);
   assert.ok(m.logs.some(l=>l.includes('timing playoutDelay=off jitterTargetMs=auto')));
   assert.ok(!m.logs.join('').includes('m=video'));
+});
+
+test('only the matching reliable channel flushes deferred releases before reporting recovery', () => {
+  const m = setup();
+  const input = m.window.trvInput;
+  const original = input.generation();
+  const events = [];
+  m.window.addEventListener('trv-input-state', () => events.push(input.open(m.track) ? 'ready' : 'waiting'));
+  m.pc.connectionState = 'disconnected';
+  m.pc.dispatchEvent(new Event('connectionstatechange'));
+  input.release(original, () => events.push('up'));
+  assert.deepEqual(events, ['waiting']);
+  m.pc.connectionState = 'connected';
+  m.pc.dispatchEvent(new Event('connectionstatechange'));
+  assert.deepEqual(events, ['waiting', 'up', 'ready']);
+
+  m.channel.readyState = 'closed';
+  m.channel.dispatchEvent(new Event('close'));
+  assert.equal(input.open(m.track), false);
+  const next = new m.pc.constructor();
+  next.createDataChannel('input');
+  input.release(original, () => events.push('stale up'));
+  m.channel.readyState = 'open';
+  m.channel.dispatchEvent(new Event('open'));
+  assert.equal(input.open(m.track), true);
+  assert.deepEqual(events, ['waiting', 'up', 'ready', 'waiting', 'waiting', 'ready']);
 });

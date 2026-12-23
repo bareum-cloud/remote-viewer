@@ -13,12 +13,14 @@ let package = Package(
                 .linkedFramework("WebKit"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),
+                .linkedFramework("SystemConfiguration"),
             ]
         ),
         .testTarget(
             name: "CokacRemoteViewerTests",
             dependencies: ["CokacRemoteViewer"],
-            path: "Tests/KeyRouterTests"
+            path: "Tests/KeyRouterTests",
+            exclude: ["capslock-recording.txt"]
         ),
     ]
 )

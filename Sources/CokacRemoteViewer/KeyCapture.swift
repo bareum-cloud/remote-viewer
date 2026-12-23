@@ -7,7 +7,8 @@ import Darwin
 ///
 /// "Armed" means: Accessibility granted, this app frontmost, the viewer window has the
 /// keyboard (it is the key window, so not minimized or behind another window of this app),
-/// the viewer is showing the remote screen (not the access-token form), and no local dialog
+/// the app itself has a connection's screen up (not the server list, and not while leaving),
+/// that page is showing the remote screen (not the access-token form), and no local dialog
 /// of this app is open. While armed, a HID-level event tap consumes every keyboard event (keys, modifiers,
 /// Caps Lock, Fn, media keys) before WindowServer acts on it, and KeyRouter decides what to
 /// forward to the host. The single exception is ⌃⌥⇧⌘⎋: it hands the keyboard back to macOS
@@ -23,10 +24,18 @@ import Darwin
 /// loop, and every other caller is main-thread UI code.
 final class KeyCapture: @unchecked Sendable {
     static let shared = KeyCapture()
+
+    /// Secure Event Input 을 보고 끄는 길. 시험은 이 Mac 의 실제 상태를 건드리지 않게 바꿔 넣는다.
+    struct SecureInput {
+        var isOn: () -> Bool = { IsSecureEventInputEnabled() }
+        var ownerPID: () -> pid_t? = { KeyCapture.sessionSecureInputPID() }
+        var releaseOwn: () -> Void = { _ = DisableSecureEventInput() }
+    }
     static let releaseChordLabel = "⌃⌥⇧⌘⎋"
 
     enum Status {
         case needsPermission
+        case tapUnavailable
         case secureInputBlocked
         case armed
         case localScreen
@@ -35,7 +44,7 @@ final class KeyCapture: @unchecked Sendable {
     }
 
     /// Receives a JavaScript snippet to run in the viewer page.
-    var onForward: ((String) -> Void)?
+    var onForward: ((String, Bool) -> Void)?
     /// Asks the web view to perform a native paste (keeps the viewer's clipboard sync).
     var onNativePaste: (() -> Void)?
     /// The release chord was pressed: give focus back to macOS.
@@ -46,12 +55,28 @@ final class KeyCapture: @unchecked Sendable {
     private(set) var secureInputBlocked = false
     /// The app holding Secure Event Input, when it is not this one.
     private(set) var secureInputHolder: String?
-    var tapInstalled: Bool { tap != nil }
+    var tapInstalled: Bool { tap != nil || simulatedTap }
+    private var simulatedTap = false
+    private var tapUnavailable = false
     /// The page shows the remote screen and this app is in front.
-    var remoteInFront: Bool { appActive && remoteShowing }
+    var remoteInFront: Bool { appActive && screenOpen && remoteShowing }
+    /// 로그인 양식이 떠 있어 이 앱의 보안 입력이 정당한 때.
+    var secureEntryExpected = false
+    var languageKey: LanguageKey {
+        get { router.languageKey }
+        set { router.languageKey = newValue }
+    }
 
     private var router = KeyRouter()
+    /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).
+    private let simulated: Bool
+    private let secureInput: SecureInput
+    private let trusted: () -> Bool
+    private let simulatedTapEnabled: () -> Bool
+    private let restoreShortcuts: () -> Void
     private var appActive = false
+    /// 앱이 직접 정한다: 어느 연결의 화면을 보이는 중인가. 페이지가 보내는 `remoteShowing` 과 따로다.
+    private var screenOpen = false
     private var remoteShowing = false
     private var viewerFocused = false
     private var released = false
@@ -69,29 +94,49 @@ final class KeyCapture: @unchecked Sendable {
     private static let auxControlButtonsSubtype: Int16 = 8 // NX_SUBTYPE_AUX_CONTROL_BUTTONS
 
     var status: Status {
-        if tap == nil { return .needsPermission }
+        if !tapInstalled { return tapUnavailable ? .tapUnavailable : .needsPermission }
         if armed { return secureInputBlocked ? .secureInputBlocked : .armed }
         if released { return .released }
-        if appActive && viewerFocused && (!remoteShowing || suspendCount > 0) { return .localScreen }
+        if appActive && viewerFocused && (!screenOpen || !remoteShowing || suspendCount > 0) { return .localScreen }
         return .inactive
     }
 
-    private init() {}
+    init(simulated: Bool = false, secureInput: SecureInput = SecureInput(),
+         trusted: (() -> Bool)? = nil, simulatedTapEnabled: @escaping () -> Bool = { true },
+         restoreShortcuts: (() -> Void)? = nil) {
+        self.simulated = simulated
+        self.secureInput = secureInput
+        self.trusted = trusted ?? (simulated ? { true } : { AXIsProcessTrusted() })
+        self.simulatedTapEnabled = simulatedTapEnabled
+        self.restoreShortcuts = restoreShortcuts ?? (simulated ? {} : { SymbolicHotKeys.restore() })
+        simulatedTap = simulated && self.trusted() && simulatedTapEnabled()
+    }
 
     // MARK: - Lifecycle
 
     /// Installs the event tap once Accessibility permission is granted.
     @discardableResult
     func installTapIfPossible(prompt: Bool) -> Bool {
-        if tap != nil { return true }
-        let options = ["AXTrustedCheckOptionPrompt": prompt] as CFDictionary
-        guard AXIsProcessTrustedWithOptions(options) else {
-            if prompt { Log.write("accessibility not granted: event tap not installed, keys stay local") }
+        if verifyTap() { return true }
+        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        let hasPermission = prompt && !simulated ? AXIsProcessTrustedWithOptions(options) : trusted()
+        guard hasPermission else {
+            if tapUnavailable {
+                tapUnavailable = false
+                onStateChange?()
+            }
             return false
         }
-
+        if simulated {
+            simulatedTap = simulatedTapEnabled()
+            tapUnavailable = !simulatedTap
+            update()
+            return simulatedTap
+        }
         guard let created = createTap() else {
-            Log.write("event tap creation failed (HID and session)")
+            if !tapUnavailable { Log.write("event tap creation failed (HID and session)") }
+            tapUnavailable = true
+            onStateChange?()
             return false
         }
         Log.write("event tap installed at \(created.atHID ? "HID" : "session") level, appActive=\(appActive)")
@@ -100,8 +145,36 @@ final class KeyCapture: @unchecked Sendable {
         CGEvent.tapEnable(tap: created.port, enable: appActive)
         tap = created.port
         runLoopSource = source
+        guard verifyTap() else { return false }
         update()
         return true
+    }
+
+    /// 권한이 있어도 탭이 무효이거나 앞에 있는 동안 꺼져 있으면 키를 받지 않는다.
+    private func verifyTap() -> Bool {
+        guard tapInstalled else { return false }
+        let hasPermission = trusted()
+        let working = simulated ? simulatedTapEnabled() : tap.map {
+            CFMachPortIsValid($0) && (!appActive || CGEvent.tapIsEnabled(tap: $0))
+        } ?? false
+        guard hasPermission && working else {
+            discardTap(permissionGranted: hasPermission)
+            return false
+        }
+        return true
+    }
+
+    private func discardTap(permissionGranted: Bool) {
+        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
+        runLoopSource = nil
+        tap = nil
+        simulatedTap = false
+        tapUnavailable = permissionGranted
+        update() // 먼저 이 Mac 의 시스템 단축키를 복구한다.
+        router.releaseHeldKeys().forEach(send)
+        router.forgetSwallowedKeys()
+        loggedDown.removeAll()
     }
 
     private func createTap() -> (port: CFMachPort, atHID: Bool)? {
@@ -149,46 +222,48 @@ final class KeyCapture: @unchecked Sendable {
         }
     }
 
-    /// Periodic check: re-enables a tap macOS switched off and notices Secure Event Input
-    /// (another app's secure keyboard entry blinds every event tap).
     func checkHealth() {
-        if let port = tap, appActive, !CGEvent.tapIsEnabled(tap: port) {
-            CGEvent.tapEnable(tap: port, enable: true)
-        }
-        var blocked = IsSecureEventInputEnabled()
-        if blocked && armed && secureInputReleases < 16 && Self.secureInputOwnerPID() == getpid() {
+        _ = verifyTap()
+        updateSecureInput()
+    }
+
+    private func updateSecureInput() {
+        var blocked = secureInput.isOn()
+        // 로그인 양식이 없으면 이 앱에 암호를 칠 자리가 없다. 원격 화면에서든, 양식에서 끊고
+        // 돌아온 목록에서든 이 앱이 쥔 보안 입력은 남은 것이다.
+        if blocked && (armed || !secureEntryExpected) && secureInputReleases < 16 && secureInput.ownerPID() == getpid() {
             // WebKit switches Secure Event Input on for the host's password field, in this
             // process, and can leave it on after the sign-in form is gone. On the remote
             // screen nothing is typed into this Mac, and while it is on the tap cannot see
             // ordinary keys: another app's global shortcut (a window manager's ⌃⌥←, say)
             // would then act on this Mac. It is this process's own switch, so turn it off.
-            _ = DisableSecureEventInput()
+            secureInput.releaseOwn()
             secureInputReleases += 1
-            blocked = IsSecureEventInputEnabled()
-            Log.write("secure event input was held by this app's web view on the remote screen: released (\(secureInputReleases)), now \(blocked ? "still on" : "off")")
+            blocked = secureInput.isOn()
+            Log.write("secure event input was held by this app's web view with no sign-in form up: released (\(secureInputReleases)), now \(blocked ? "still on" : "off")")
         }
         if blocked != secureInputBlocked {
-            Log.write("secure event input \(blocked ? "ON (keys reach the app instead of the tap) owner: " + Self.secureInputOwner() : "off")")
+            Log.write("secure event input \(blocked ? "ON (keys reach the app instead of the tap) owner: " + secureInputOwner() : "off")")
             secureInputBlocked = blocked
-            secureInputHolder = blocked ? Self.secureInputHolderName() : nil
+            secureInputHolder = blocked ? secureInputHolderName() : nil
             onStateChange?()
         }
     }
 
     /// The process that switched Secure Event Input on, for the log.
-    private static func secureInputOwnerPID() -> pid_t? {
+    private static func sessionSecureInputPID() -> pid_t? {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
               let number = session["kCGSSessionSecureInputPID"] as? NSNumber else { return nil }
         return number.int32Value
     }
 
-    private static func secureInputHolderName() -> String? {
-        guard let pid = secureInputOwnerPID(), pid != getpid() else { return nil }
+    private func secureInputHolderName() -> String? {
+        guard let pid = secureInput.ownerPID(), pid != getpid() else { return nil }
         return NSRunningApplication(processIdentifier: pid)?.localizedName
     }
 
-    private static func secureInputOwner() -> String {
-        guard let pid = secureInputOwnerPID() else { return "unknown" }
+    private func secureInputOwner() -> String {
+        guard let pid = secureInput.ownerPID() else { return "unknown" }
         if pid == getpid() { return "pid=\(pid) (this app)" }
         return "pid=\(pid) app=\(NSRunningApplication(processIdentifier: pid)?.localizedName ?? "?")"
     }
@@ -196,6 +271,7 @@ final class KeyCapture: @unchecked Sendable {
     /// The tap only runs while this app is frontmost: other apps' keystrokes never pass
     /// through this process. Going to the back first lets go of everything held on the host.
     func setAppActive(_ active: Bool) {
+        _ = verifyTap()
         let cameToFront = active && !appActive
         if active != appActive { Log.write("app \(active ? "active" : "inactive")") }
         appActive = active
@@ -204,7 +280,7 @@ final class KeyCapture: @unchecked Sendable {
             if cameToFront { reinsertTapAtHead() }
         } else {
             for forward in router.releaseHeldKeys() {
-                send(forward, flags: [])
+                send(forward)
             }
             router.forgetSwallowedKeys()
             loggedDown.removeAll()
@@ -212,10 +288,35 @@ final class KeyCapture: @unchecked Sendable {
         if let port = tap {
             CGEvent.tapEnable(tap: port, enable: active)
         }
+        _ = verifyTap()
         update()
     }
 
-    /// Whether the page shows the remote screen (reported by the page bridge).
+    /// 연결의 화면을 보이기 시작한다. 실제로 가로채는 것은 페이지가 원격 화면을 보인다고 한 뒤다.
+    func openScreen() {
+        guard !screenOpen else { return }
+        screenOpen = true
+        update()
+    }
+
+    /// 화면을 떠난다(끊기 · 목록 보기). **이 자리에서** 가로채기가 꺼지고 이 Mac 의 단축키가 돌아온다.
+    /// 원격에서 아직 눌려 있는 키의 뗌은 보내지 않고 돌려준다 — 부른 쪽이 떠나는 그 연결의
+    /// 웹 화면을 지정해 실행한다.
+    func closeScreen() -> [String] {
+        screenOpen = false
+        secureInputReleases = 0
+        update()
+        loggedDown.removeAll()
+        return router.releaseHeldKeys(eatRest: true).compactMap(Self.script(for:))
+    }
+
+    func stopRemoteInput() -> [String] {
+        setRemoteShowing(false)
+        loggedDown.removeAll()
+        return router.releaseHeldKeys().compactMap(Self.script(for:))
+    }
+
+    /// Whether the picture and its input channel are ready (reported by the page bridge).
     func setRemoteShowing(_ showing: Bool) {
         if showing != remoteShowing { Log.write("remote screen \(showing ? "showing" : "not showing")") }
         remoteShowing = showing
@@ -247,7 +348,8 @@ final class KeyCapture: @unchecked Sendable {
     /// Restores system shortcuts. Call on quit.
     func shutdown() {
         armed = false
-        SymbolicHotKeys.restore()
+        router.setArmed(false)
+        restoreShortcuts()
     }
 
     /// Re-enables shortcuts a previous run left disabled (crash or force quit).
@@ -256,18 +358,19 @@ final class KeyCapture: @unchecked Sendable {
     }
 
     private func update() {
-        let shouldArm = tap != nil && appActive && viewerFocused && remoteShowing && suspendCount == 0 && !released
+        let shouldArm = tapInstalled && appActive && viewerFocused && screenOpen && remoteShowing
+            && suspendCount == 0 && !released
+        if shouldArm && !armed && !verifyTap() { return }
         if shouldArm != armed {
-            Log.write("armed=\(shouldArm) (tap=\(tap != nil) appActive=\(appActive) viewerFocused=\(viewerFocused) remoteShowing=\(remoteShowing) suspend=\(suspendCount) released=\(released))")
+            Log.write("armed=\(shouldArm) (tap=\(tap != nil) appActive=\(appActive) viewerFocused=\(viewerFocused) screenOpen=\(screenOpen) remoteShowing=\(remoteShowing) suspend=\(suspendCount) released=\(released))")
             armed = shouldArm
-            let capsOn = CGEventSource.flagsState(.hidSystemState).contains(.maskAlphaShift)
-            router.setArmed(shouldArm, capsLockOn: capsOn)
+            router.setArmed(shouldArm)
             if shouldArm {
-                SymbolicHotKeys.disable()
+                if !simulated { SymbolicHotKeys.disable() }
                 secureInputReleases = 0
-                checkHealth()
+                updateSecureInput()
             } else {
-                SymbolicHotKeys.restore()
+                restoreShortcuts()
             }
         }
         onStateChange?()
@@ -277,7 +380,7 @@ final class KeyCapture: @unchecked Sendable {
         Log.write("release chord: handing keyboard back to macOS")
         // Let go of everything still held on the host (the chord's own modifiers included).
         for forward in router.releaseHeldKeys() {
-            send(forward, flags: [])
+            send(forward)
         }
         released = true
         update()
@@ -289,8 +392,7 @@ final class KeyCapture: @unchecked Sendable {
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         let pass = Unmanaged.passUnretained(event)
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            Log.write("event tap disabled by macOS (\(type == .tapDisabledByTimeout ? "timeout" : "user input")), re-enabling=\(appActive)")
-            if let port = tap, appActive { CGEvent.tapEnable(tap: port, enable: true) }
+            if tapInstalled && appActive { discardTap(permissionGranted: trusted()) }
             return pass
         }
 
@@ -342,13 +444,15 @@ final class KeyCapture: @unchecked Sendable {
 
     /// Routes one key event, from the tap or from the app's own event stream. True if the
     /// event was consumed.
-    private func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool) -> Bool {
+    @discardableResult
+    func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false) -> Bool {
+        guard verifyTap() else { return false }
         let outcome = router.route(routed, flags: flags)
         if shouldLog(routed, flags: flags) {
             Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")
         }
         for forward in outcome.forwards {
-            send(forward, flags: flags)
+            send(forward)
         }
         if outcome.nativePaste {
             onNativePaste?()
@@ -394,9 +498,13 @@ final class KeyCapture: @unchecked Sendable {
         }
     }
 
-    private func send(_ forward: KeyRouter.Forward, flags: KeyRouter.Flags) {
-        guard let onForward else { return }
+    private func send(_ forward: KeyRouter.Forward) {
+        if let script = Self.script(for: forward) { onForward?(script, !forward.down) }
+    }
+
+    private static func script(for forward: KeyRouter.Forward) -> String? {
         let entry = forward.entry
+        let flags = forward.flags
         let shift = flags.contains(.shift)
         let payload: [String: Any] = [
             "type": forward.down ? "keydown" : "keyup",
@@ -412,8 +520,8 @@ final class KeyCapture: @unchecked Sendable {
             "caps": flags.contains(.capsLock),
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
-        onForward(Self.dispatchFunction + "(" + json + ");")
+              let json = String(data: data, encoding: .utf8) else { return nil }
+        return dispatchFunction + "(" + json + ");"
     }
 
     /// Dispatches the key on the viewer's stage (focusing it first, so the viewer's own
@@ -421,7 +529,7 @@ final class KeyCapture: @unchecked Sendable {
     /// `code` and the modifier flags, so the synthetic event is equivalent to a real one.
     private static let dispatchFunction =
         "(function(p){var s=document.getElementById('stage'),a=document.activeElement,t;"
-        + "if(s){if(!(a&&s.contains(a))){try{s.focus({preventScroll:true});}catch(e){}a=document.activeElement;}"
+        + "if(s){if(p.type==='keydown'&&!(a&&s.contains(a))){try{s.focus({preventScroll:true});}catch(e){}a=document.activeElement;}"
         + "t=(a&&s.contains(a))?a:s;}else{t=a||document.body;}if(!t)return;"
         + "t.dispatchEvent(new KeyboardEvent(p.type,{code:p.code,key:p.key,keyCode:p.keyCode,which:p.keyCode,"
         + "location:p.location,repeat:p.repeat,metaKey:p.meta,ctrlKey:p.ctrl,altKey:p.alt,shiftKey:p.shift,"

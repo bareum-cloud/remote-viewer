@@ -7,10 +7,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var healthTimer: Timer?
     private var lastHealthTick = ProcessInfo.processInfo.systemUptime
     private var signalSources: [DispatchSourceSignal] = []
+    private var terminationPending = false
     /// The sheet that stands in the way until Accessibility is granted.
     private var permissionAlert: NSAlert?
-    /// The first connection (or the connect prompt) has been started.
-    private var startedConnecting = false
+    /// 권한을 기다리는 연결. 권한이 켜지면 이어서 연결하고, 취소하면 버린다.
+    private var waitingTarget: ConnectionTarget?
+
+    override init() { super.init() }
+
+    init(viewer: ViewerController) {
+        self.viewer = viewer
+        super.init()
+    }
+
+    @objc func reopenViewer(_ notification: Notification) { bringViewerToFront() }
+
+    private func bringViewerToFront() {
+        guard let viewer, !terminationPending else { return }
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        viewer.showWindow()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        bringViewerToFront()
+        return false
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.start()
@@ -20,11 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capture.restoreLeftovers()
         CrashGuard.install()
         installTerminationSignalHandlers()
-        buildMenu()
-
         let viewer = ViewerController()
         self.viewer = viewer
-        capture.onForward = { [weak viewer] script in viewer?.evaluate(script) }
+        buildMenu(viewer)
+        viewer.mayConnect = { [weak self] target in self?.permitted(target) ?? true }
+        capture.onForward = { [weak viewer] script, release in viewer?.forward(script, release: release) }
         capture.onNativePaste = { [weak viewer] in viewer?.pasteFromLocalClipboard() }
         capture.onRelease = { NSApp.hide(nil) }
         capture.onStateChange = { [weak self] in self?.refreshCaptureUI() }
@@ -35,49 +57,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         center.addObserver(self, selector: #selector(appDidResignActive(_:)),
                            name: NSApplication.didResignActiveNotification, object: nil)
 
-        _ = capture.installTapIfPossible(prompt: true)
+        _ = capture.installTapIfPossible(prompt: false)
         capture.installLocalMonitor()
-        healthTimer = Timer.scheduledTimer(timeInterval: 1.0, target: self, selector: #selector(healthTick(_:)),
-                                           userInfo: nil, repeats: true)
+        let timer = Timer(timeInterval: 0.25, target: self, selector: #selector(healthTick(_:)),
+                          userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        healthTimer = timer
 
         viewer.showWindow()
         NSApp.activate(ignoringOtherApps: true)
         capture.setAppActive(NSApp.isActive)
         refreshCaptureUI()
-
-        beginWhenPermitted()
     }
 
     // MARK: - Permission gate
 
     /// Connects only once the keyboard can be captured. Without Accessibility every key
     /// would be handled by this Mac, which is what the app exists to prevent, so it does
-    /// not connect at all until then.
-    private func beginWhenPermitted() {
-        guard !startedConnecting else { return }
-        guard KeyCapture.shared.tapInstalled else {
-            showPermissionGate()
-            return
-        }
-        startedConnecting = true
-        Log.write("keyboard capture available, connecting")
-        if let url = launchURL() {
-            viewer?.load(url)
-        } else {
-            viewer?.promptConnect()
-        }
+    /// not connect at all until then. 서버 목록은 권한 없이도 쓴다.
+    private func permitted(_ target: ConnectionTarget) -> Bool {
+        if KeyCapture.shared.installTapIfPossible(prompt: false) { return true }
+        waitingTarget = target
+        showPermissionGate()
+        return false
+    }
+
+    private func connectWaiting() {
+        guard let target = waitingTarget else { return }
+        waitingTarget = nil
+        viewer?.connect(target)
     }
 
     private func showPermissionGate() {
-        guard permissionAlert == nil, !KeyCapture.shared.tapInstalled, let window = viewer?.window else { return }
+        guard permissionAlert == nil, let window = viewer?.window, window.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "손쉬운 사용 권한이 필요합니다"
-        alert.informativeText = "이 앱은 모든 키를 원격 컴퓨터로 보내기 위해 손쉬운 사용 권한을 사용합니다. "
-            + "권한이 없으면 호스트에 연결하지 않습니다.\n\n"
-            + "시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 “CokacRemote Viewer”를 켜면 자동으로 계속됩니다."
+        alert.informativeText = "누른 키를 모두 원격 컴퓨터로 보내려면 이 권한이 있어야 합니다.\n\n"
+            + "시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 「\(AppInfo.name)」을(를) 켜 주세요. 켜면 저절로 이어서 연결합니다."
         alert.addButton(withTitle: "시스템 설정 열기")
-        alert.addButton(withTitle: "종료")
+        alert.addButton(withTitle: "취소")
         permissionAlert = alert
         Log.write("permission gate shown: not connecting without Accessibility")
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -85,13 +104,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.permissionAlert = nil
             if KeyCapture.shared.tapInstalled {
                 // Granted meanwhile: the health timer closed the sheet.
-                self.beginWhenPermitted()
+                self.connectWaiting()
             } else if response == .alertFirstButtonReturn {
                 self.openAccessibilitySettings(nil)
                 // Stay in the way while the user is in System Settings.
-                DispatchQueue.main.async { self.beginWhenPermitted() }
+                DispatchQueue.main.async { self.showPermissionGate() }
             } else {
-                NSApp.terminate(nil)
+                self.waitingTarget = nil
             }
         }
     }
@@ -103,6 +122,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    /// 끝내기 전에 호스트가 세션을 놓게 한다. 페이지가 멎어 있어도 2초 안에 끝난다.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        prepareToTerminate { NSApp.reply(toApplicationShouldTerminate: true) }
+    }
+
+    func prepareToTerminate(_ reply: @escaping () -> Void) -> NSApplication.TerminateReply {
+        if terminationPending { return .terminateLater }
+        waitingTarget = nil
+        guard let viewer, viewer.current != nil || !viewer.leaving.isEmpty else { return .terminateNow }
+        terminationPending = true
+        viewer.leaveForQuit(reply)
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -131,12 +164,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = capture.installTapIfPossible(prompt: false)
         }
         capture.checkHealth()
-        if !startedConnecting && capture.tapInstalled {
-            if permissionAlert != nil {
-                dismissPermissionGate() // its completion handler connects
-            } else {
-                beginWhenPermitted()
-            }
+        if permissionAlert != nil && capture.tapInstalled {
+            dismissPermissionGate() // its completion handler connects
         }
     }
 
@@ -150,61 +179,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshCaptureUI() {
         let capture = KeyCapture.shared
         accessibilityItem?.isHidden = capture.tapInstalled
-        viewer?.showCaptureState(capture.status)
-    }
-
-    // MARK: - Menu actions (keyboard shortcuts only work while capture is not armed)
-
-    @objc private func connect(_ sender: Any?) {
-        guard KeyCapture.shared.tapInstalled else { showPermissionGate(); return }
-        viewer?.promptConnect()
-    }
-
-    @objc private func reload(_ sender: Any?) {
-        guard KeyCapture.shared.tapInstalled else { showPermissionGate(); return }
-        viewer?.reload()
-    }
-
-    @objc private func refreshVideo(_ sender: Any?) {
-        Log.write("manual video refresh requested")
-        viewer?.evaluate("window.dispatchEvent(new Event('trv-refresh-video'))")
+        viewer?.captureStateChanged()
     }
 
     // MARK: - Setup
 
-    private func launchURL() -> URL? {
-        var args = Array(CommandLine.arguments.dropFirst())
-        while let arg = args.first {
-            args.removeFirst()
-            if arg.hasPrefix("-") {
-                if let next = args.first, !next.hasPrefix("-") { args.removeFirst() }
-                continue
-            }
-            if let url = ViewerController.normalize(arg) { return url }
-        }
-        if let last = RecentHosts.list.first { return URL(string: last) }
-        return nil
-    }
-
-    private func installTerminationSignalHandlers() {
-        for sig in [SIGTERM, SIGINT, SIGHUP] {
+    func installTerminationSignalHandlers(signals: [Int32] = [SIGTERM, SIGINT, SIGHUP],
+                                          requestQuit: @escaping () -> Void = { NSApp.terminate(nil) }) {
+        for sig in signals {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
-            source.setEventHandler {
-                KeyCapture.shared.shutdown()
-                Log.flush()
-                exit(0)
+            source.setEventHandler { [weak self] in
+                // 메인 큐 안에서 바로 끝내면 종료를 기다리는 동안 그 큐가 막혀 2초 제한이 돌지 못한다.
+                RunLoop.main.perform(inModes: [.common]) {
+                    if self?.terminationPending == false { requestQuit() }
+                }
             }
             source.resume()
             signalSources.append(source)
         }
     }
 
-    private func buildMenu() {
+    deinit { signalSources.forEach { $0.cancel() } }
+
+    private func buildMenu(_ viewer: ViewerController) {
+        let name = AppInfo.name
         let mainMenu = NSMenu()
 
-        let appMenu = NSMenu(title: "CokacRemote Viewer")
-        appMenu.addItem(withTitle: "CokacRemote Viewer 정보",
+        let appMenu = NSMenu(title: name)
+        appMenu.addItem(withTitle: "\(name) 정보",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         let chordInfo = NSMenuItem(title: "Mac으로 돌아가기: \(KeyCapture.releaseChordLabel)", action: nil, keyEquivalent: "")
@@ -216,20 +219,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(accessibility)
         accessibilityItem = accessibility
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "CokacRemote Viewer 가리기", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "\(name) 가리기", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "CokacRemote Viewer 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "\(name) 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         addSubmenu(appMenu, to: mainMenu)
 
+        // 단축키는 가로채기가 꺼져 있을 때(서버 목록)만 듣는다. 원격 화면에서는 마우스로 누른다.
         let connectionMenu = NSMenu(title: "연결")
-        let connectItem = NSMenuItem(title: "호스트에 연결…", action: #selector(connect(_:)), keyEquivalent: "o")
-        connectItem.keyEquivalentModifierMask = [.command, .shift]
-        connectItem.target = self
-        connectionMenu.addItem(connectItem)
-        let reloadItem = NSMenuItem(title: "새로고침", action: #selector(reload(_:)), keyEquivalent: "r")
-        reloadItem.keyEquivalentModifierMask = [.command, .shift]
-        reloadItem.target = self
-        connectionMenu.addItem(reloadItem)
+        func add(_ title: String, _ action: Selector, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            item.target = viewer
+            connectionMenu.addItem(item)
+        }
+        add("연결 끊기", #selector(ViewerController.disconnectFromMenu(_:)), "d", [.command, .shift])
+        add("서버 목록 보기", #selector(ViewerController.showListFromMenu(_:)), "l", [.command, .shift])
+        add("이 서버를 목록에 추가…", #selector(ViewerController.addCurrentServer(_:)))
+        add("새로고침", #selector(ViewerController.reloadFromMenu(_:)), "r", [.command, .shift])
+        connectionMenu.addItem(.separator())
+        add("서버 추가…", #selector(ViewerController.addServerFromMenu(_:)), "n")
+        add("고른 서버 고치기…", #selector(ViewerController.editSelected(_:)), "e")
+        add("맨 위에 고정", #selector(ViewerController.togglePinSelected(_:)), "p")
+        add("고른 서버 지우기…", #selector(ViewerController.deleteSelected(_:)))
         addSubmenu(connectionMenu, to: mainMenu)
 
         // Needed for typing in local dialogs (connect sheet) and the page's own forms.
@@ -244,7 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         addSubmenu(editMenu, to: mainMenu)
 
         let viewMenu = NSMenu(title: "보기")
-        viewMenu.addItem(withTitle: "영상 다시 표시", action: #selector(refreshVideo(_:)), keyEquivalent: "").target = self
+        viewMenu.addItem(withTitle: "영상 다시 표시", action: #selector(ViewerController.refreshVideo(_:)), keyEquivalent: "").target = viewer
         let fullScreen = NSMenuItem(title: "전체 화면", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(fullScreen)
@@ -262,27 +273,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
         item.submenu = submenu
         menu.addItem(item)
-    }
-}
-
-enum RecentHosts {
-    private static let key = "recentHosts"
-
-    static var list: [String] {
-        UserDefaults.standard.stringArray(forKey: key) ?? []
-    }
-
-    /// Stores only the origin, so a Direct Network `?token=` secret is never written to disk.
-    static func add(_ url: URL) {
-        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
-        components.path = "/"
-        components.query = nil
-        components.fragment = nil
-        components.user = nil
-        components.password = nil
-        guard let origin = components.url?.absoluteString else { return }
-        var hosts = list.filter { $0 != origin }
-        hosts.insert(origin, at: 0)
-        UserDefaults.standard.set(Array(hosts.prefix(8)), forKey: key)
     }
 }

@@ -1,145 +1,133 @@
-# CokacRemote Viewer
+# Bareum Remote
 
-A macOS app for connecting to a computer that runs a **CokacRemote** or **TailRemote** host.
+**CokacRemote** 나 **TailRemote** 호스트가 도는 컴퓨터에 붙는 macOS 앱이다. 원격 화면이 앞에 있는 동안
+`⌘Tab` · `⌘Space` · `⌘Q` 같은 시스템 단축키까지 모든 키를 원격 컴퓨터로 보낸다.
+화면 · 소리 · 클립보드 · 파일 전송 · 설정은 호스트가 주는 웹 화면 그대로다.
 
-## Why it exists
+## 원본과 저작자
 
-Those hosts are normally used from a browser: you open the host's address in Chrome and the remote desktop appears in the tab. That works, but macOS keeps the system shortcuts for itself. Press `⌘Tab` and your own Mac switches apps. Press `⌘Q` and your browser quits. `⌘Space`, `⌘W`, `⌘H`, Mission Control and the screenshot shortcuts never reach the remote computer either, because the operating system acts on them before the browser sees them.
+이 저장소는 [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer) 1.0.9(커밋 `23a69c8`)를
+고친 것이다. 원본의 저작권은 원저작자에게 있고, 원본의 커밋 이력을 그대로 이어 둔다.
+원본과 이 사본 모두 [GNU Affero General Public License v3.0](LICENSE)이다. 앱 묶음에도 LICENSE 를 넣는다.
+원본 저작자가 이 사본을 보증하거나 지원하지 않는다.
 
-CokacRemote Viewer closes that gap. It shows the host's own web viewer in a window of its own and, while the remote screen is in front, sends **every key to the host**, system shortcuts included. Your Mac reacts to none of them.
+## 고친 것 (2026-12-23)
 
-Everything else is the host's web viewer as you know it from the browser: the same picture, sound, clipboard, file transfer and settings.
+- **서버 목록이 시작 화면이다.** 주소 칸, 「내 서버」(이름 · 고정 · 고치기 · 지우기), 「최근 접속」. 켤 때 저절로 연결하지 않는다
+- **연결을 끊을 수 있다.** 연결 중 제목줄에 「연결 끊기」 · 서버 바꾸기 · 새로고침. 끊어도 앱은 끝나지 않는다
+- **연결 하나 = 화면 하나.** 연결할 때마다 웹 화면을 새로 만들고 떠나면 버린다. 떠난 연결이 늦게 보낸 메시지는 듣지 않는다
+- **한/영 전환.** Caps Lock 한 번에 전환 한 번을 보낸다. 보낼 키는 서버마다 고른다
+- **주소.** 스킴을 적으면 적은 대로 연다. 접속 코드가 든 주소는 주소와 코드를 나눠, 코드를 저장 · 기록 · 이력에 남기지 않는다
+- **이 Mac 자신에게는 연결하지 않는다.** 자기 화면에 붙으면 누른 키가 끝없이 되돌아온다
+- 페이지 요소 전체 화면을 끄고 창 전체 화면만 쓴다. 앱 이름 · 아이콘 · 식별자 · 자료 폴더를 원본과 나눴다
 
-## Install
+## 쓰기
 
-A signed and notarized build is on the [Releases](https://github.com/kstost/cokactail-viewer/releases) page. Open the DMG and drag CokacRemote Viewer to Applications. It needs macOS 13 or later.
+1. 위의 칸에 주소를 적고 「연결」을 누르거나, 「서버 추가…」로 목록에 넣고 두 번 누른다.
+2. 처음 연결할 때 **손쉬운 사용** 권한을 묻는다. 켜면 저절로 이어서 연결한다. 권한이 없으면 연결하지 않는다.
+3. 호스트가 접속 코드를 물으면 그 컴퓨터의 TailRemote 주소 맨 끝 6자를 넣는다. 로그인은 쿠키로 남아 다음부터 묻지 않는다.
 
-## Use
-
-1. On first launch the app asks for **Accessibility** permission. Turn on "CokacRemote Viewer" in System Settings → Privacy & Security → Accessibility. The app does not connect to a host until you do: without the permission every key would be handled by your Mac, as in a browser. It carries on by itself as soon as the permission is on.
-2. Enter the host's address, for example `my-mac.your-tailnet.ts.net` (`https://` and `:7443` can be left out). The last host you connected to is opened automatically next time.
-3. If the host asks for a password or an access token, type it. A CokacRemote host asks for its remote password again whenever the app is restarted or the page is reloaded.
-
-To quit the app, connect to another host or use local full screen, first take the keyboard back with `⌃⌥⇧⌘⎋`, then use the menu or the mouse. The window's green button and the menus always work with the mouse.
-
-The app's menus and messages are in Korean.
-
-## How keys are handled
-
-When the remote screen is visible and this app is frontmost, the keyboard is **captured**:
-
-- Ordinary keys, combinations with `⌘` `⌃` `⌥` `⇧`, modifiers pressed alone, Caps Lock, Fn (🌐), function keys, and the volume and playback keys are **all** intercepted at the HID level, before WindowServer acts on them. `⌘Tab`, `⌘Space`, `⌘Q`, `⌘W`, `⌘H`, `⌃←/→`, `⌘⇧3/4/5`, `⌘⌥⎋` and `⌃Space` all go to the host.
-- Keys the host has no code for (brightness, keyboard backlight, eject, and the dedicated Mission Control, Launchpad and Dictation keys) are not passed to your Mac either. They are dropped.
-- **The one exception is `⌃⌥⇧⌘⎋`.** It releases every key still held on the host, stops capturing, and hides the app so that macOS has the keyboard again. Click the app or bring it to the front to capture again.
-
-Capture is off only in the cases below.
-
-| When | Why |
+| 목록에서 | 하는 일 |
 |---|---|
-| Another app is in front | The event tap is switched off entirely. Keys typed in other apps never pass through this one. |
-| The viewer window is minimized, or another window of this app has the keyboard | Keys should not go to a remote screen you are not looking at. |
-| The host's sign-in form is showing | It is the only text field on the page, so typing has to stay local. |
-| One of this app's own dialogs is open | The connect dialog, an error, or a file chooser. |
+| `↑` `↓` · `Return` · `Delete` | 고르기 · 연결 · 지우기(확인을 받는다) |
+| `⌘N` · `⌘E` · `⌘P` | 서버 추가 · 고치기 · 고정 |
 
-## Clipboard
+원격 화면에서는 키가 모두 원격으로 가므로 도구 막대와 메뉴를 **마우스로** 누른다. 전체 화면에서는 위 끝에 마우스를 댄다.
+`⌃⌥⇧⌘⎋` 는 키보드를 이 Mac 에 돌려주고 앱을 숨긴다.
 
-- **This Mac → host:** `⌘V` is captured for the host too, and then the app performs a real paste in the page. The viewer's clipboard sync therefore behaves exactly as it does in Chrome.
-- **Host → this Mac:** the page's `navigator.clipboard.writeText` is received by the app and written to the system clipboard. Only requests from the connected host's page are honoured.
-- **Reading this Mac's clipboard:** when the host's clipboard changes, the page reads this Mac's clipboard text to keep the two in step. The app answers that read itself. Left to WebKit, a scripted clipboard read shows a small "Paste" button and freezes the whole page, picture included, until it is clicked, which cannot be done from the keyboard while every key goes to the host. The app answers only while it is in front and showing the remote screen, so text copied in other apps while the viewer is in the background is not handed to the host.
+### 주소
 
-## When the picture freezes
-
-The host's web viewer changes the video receiver's `jitterBufferTarget` as conditions change. In WebKit, when that value goes from a positive number back to automatic, it can combine with the RTP `playout-delay` extension so that decoding continues but no new frame is shown; this was reproduced. In [WebKit's playout timing](https://github.com/WebKit/WebKit/blob/main/Source/ThirdParty/libwebrtc/Source/webrtc/modules/video_coding/timing/timing.cc) and its [render queue](https://github.com/WebKit/WebKit/blob/main/Source/ThirdParty/libwebrtc/Source/webrtc/video/render/video_render_frames.cc), a render time of zero, meaning "show now", can be treated as earlier than the previous frame's time.
-
-The app removes only that extension from the video section of the SDP it sends to the host, on the first connection and when audio is renegotiated. Codec choice, bandwidth control, audio, the input channel and the browser's local SDP are left as they are. Playout delay is then decided by the receiver, so latency can differ from one environment to another.
-
-While a connected remote screen is visible, the app compares video reception, decoding and presentation once a second. If something is wrong in two consecutive samples:
-
-- If video packets or frames keep arriving but decoding has stopped, it asks the host for a keyframe. When the screen is still and nothing is being sent, it asks only if there was recent input. Requests are at least 5 seconds apart.
-- If decoding continues and only presentation has stopped, it writes that to the log. It does not clear the video source or reconnect.
-- If the video is paused, it resumes playback, keeping the video source, audio and input channel.
-
-If the picture looks frozen while the counters look normal, choose **보기 → 영상 다시 표시** (View → Show video again) with the mouse. This writes a `manual refresh` mark to the log and asks for a keyframe, at most once every 5 seconds. The presentation callback counts frames handed to the compositor, so it cannot confirm what actually reached the display.
-
-### Diagnostic log
-
-The app writes to `~/.cokacremoteclient/log.txt` in UTC. The file is appended to across launches; past 5 MiB the existing content is kept as `log.previous.txt` in the same folder. Read the lines from just before a problem to just after recovery together.
-
-| Entry | Meaning |
+| 적은 것 | 여는 곳 |
 |---|---|
-| `offer kind=initial playoutDelay=removed` | The extension was removed from the video offer sent to the host. `absent` if it was not there. |
-| `timing playoutDelay=off` / `jitterTargetMs` | The host's answer confirms the extension is gone. The receiver target is in milliseconds, or `auto`. |
-| `emitted` / `rendered` / `playerFrames` | Frames that left the video jitter buffer, frames rendered by WebRTC, and frames counted by the video element. |
-| `frameTime` / `frameRtp` | Media time and RTP timestamp from the last presentation callback. |
-| `stream pc…` | Connection number, codec, bytes received, decode rate (`fps`), presentation rate (`shown`), playback clock, loss and delay. `-` means not measurable. |
-| `GAP NO-MEDIA` / `FRAME-GAP` / `DECODE-GAP` | Nothing received after input / decoding stopped while received bytes grew / decoding stopped while complete frames grew. |
-| `GAP PRESENT-GAP` / `CLOCK-GAP` / `PAUSED` | Presentation callbacks stopped / no presentation statistics and the playback clock stopped / playback paused. |
-| `ACTION` / `RESUMED` | What the app did / the stage at which progress was seen again, and how long it took. |
-| `timer gapMs` / `main timer gapMs` | Timer delay in the web page or in the app. Read it together with sleep and window state. |
+| `my-mac.tailnet.ts.net` | `https` · 포트 7443 |
+| `100.x.y.z:7444` | `http`(Direct) |
+| `https://my-mac.tailnet.ts.net` | 적은 대로(포트 443) |
+| `http://100.x.y.z:7444/t/코드` · `…?token=코드` | 주소만 열고, 코드는 로그인 양식에 한 번 대신 넣는다 |
 
-The video diagnostics record only whether there was recent input, never which keys. Other lines in the log can contain host names, shortcuts and modifier keys, so when sharing it, pick out the `stream` lines for the period you need.
+### 한/영 전환
 
-## Safeguards
+원격 컴퓨터에서 켜 둔 입력 소스 전환 단축키와 같은 것을 고른다.
+Mac 은 `Control + Option + Space`, Windows 는 한/영 키(`Lang1`)가 기본이다. `Control + Space` 와 「그대로 Caps Lock」도 있다.
 
-- **System shortcuts:** to back up the HID tap, the app turns every macOS system shortcut off while capturing (app switching, Spotlight, Mission Control, Spaces, screenshots, input source switching, keyboard focus, zoom and so on), using the private API `CGSSetSymbolicHotKeyEnabled`, which AltTab also uses. They are restored the moment capture stops, and shortcuts that were already off are left alone.
-- **Abnormal exit:** on a crash, a signal handler restores the shortcuts at once. If the app was force-quit before it could, the next launch restores them. If `⌘Tab` stops working, start this app once and quit it.
-- **If the app hangs:** macOS switches off an event tap that stops responding, so the keyboard returns to your Mac. You can then force-quit with `⌘⌥⎋`.
-- **Secure keyboard entry:** while Secure Event Input is on, macOS hides ordinary keys from every event tap and gives them to the frontmost app, after other apps' global shortcuts have had their turn. WebKit switches it on for the host's sign-in field and can leave it on after signing in, until the app is switched away from and back; on the remote screen the app switches its own off again. When another app holds it (a password manager, for example), the app cannot switch it off: it takes the keys from its own event stream, before any menu or view acts on them, and sends them to the host, so `⌘Q` still goes to the host, but a global shortcut registered by a third app on this Mac can win. A warning naming the app that holds it is shown under the window title for as long as that lasts. The log marks such keys with `via=app`.
-- **Links:** a link that leaves the host opens in your default browser, and only if it is an `http` or `https` link.
+## 파일
 
-## Known limits
+`~/Library/Application Support/<자료 폴더>/` 에 둔다(폴더 0700 · 파일 0600).
 
-- **Other apps that take keys first:** each time it comes to the front the app puts its event tap ahead of every other app's. A tool that grabs the keyboard below that level (Karabiner-Elements and similar, which seize the device itself) still sees keys first, and so do the accessibility features built into the keyboard driver: pressing Shift five times toggles Sticky Keys on this Mac if that shortcut is enabled in System Settings.
-- **Keys handled in hardware:** the power button, Touch ID and the Caps Lock light cannot be intercepted. Some behaviour of the 🌐 key may also be handled in hardware and escape capture.
-- **Video codec:** the app uses WebKit, the Safari engine, so unlike Chrome it may connect with H.264 instead of HEVC.
-- **WebKit element full screen:** in full screen entered with the viewer's own full-screen button, `Esc` goes to the host as well. Leave with the toolbar or `⌃⌥⇧⌘⎋`.
+- `servers.json` — 서버 목록과 최근 접속. 손으로 만들어도 된다. 이름과 주소만 있으면 나머지는 기본값이다.
+  읽지 못하면 `servers.broken-…json` 으로 옮겨 두고 빈 목록으로 시작한다
 
-## Build from source
+  ```json
+  {"servers": [
+    {"name": "작업실", "address": "https://my-mac.tailnet.ts.net:7443/", "pinned": true},
+    {"name": "노트북", "address": "my-pc.tailnet.ts.net", "kind": "windows", "languageKey": "lang1"}
+  ]}
+  ```
 
-Requires Swift 5.10 or later and a `Developer ID Application` certificate.
+  `kind` 는 `mac` · `windows`, `languageKey` 는 `control-option-space` · `control-space` · `lang1` · `caps-lock` 이다.
+- `log.txt` — 진단 기록(한국 시각). 5 MiB 를 넘으면 `log.previous.txt` 로 넘긴다. 호스트 이름과 단축키는 남고,
+  접속 코드 · 클립보드 글 · 그냥 친 글자는 남지 않는다
+
+## 키를 다루는 법
+
+앱이 앞에 있고, 앱이 연결의 화면을 보이는 중이고, 페이지가 원격 화면을 띄웠을 때만 키를 가로챈다.
+서버 목록 · 로그인 양식 · 이 앱의 대화 상자가 떠 있을 때, 다른 앱이 앞에 있을 때는 이 Mac 이 키를 받는다.
+
+- 가로채는 동안 macOS 의 시스템 단축키를 끄고(비공개 API `CGSSetSymbolicHotKeyEnabled`), 멈추면 바로 되돌린다.
+  앱이 비정상으로 꺼져도 되돌리고, 못 했으면 다음에 켤 때 되돌린다
+- 끊을 때는 가로채기를 먼저 끈다. 눌린 키의 뗌과 세션 삭제는 그 뒤에 떠나는 연결에만 보낸다. 페이지가 멎어 있어도 2초 안에 버린다
+- 다른 앱이 보안 입력을 쥐고 있으면 그 앱의 이름을 창 제목 아래에 알린다. 그동안 다른 앱의 전역 단축키가 먼저 동작할 수 있다
+- 밝기 · 꺼내기처럼 호스트에 없는 키는 버린다. 전원 단추 · Touch ID · Caps Lock 불빛은 가로챌 수 없다
+
+클립보드와 화면 멈춤 감시(`StreamMonitor.swift`)는 원본과 같다. 자세한 설명은 원본 README 에 있다.
+화면이 멎은 것 같으면 「보기 → 영상 다시 표시」를 누른다.
+
+## 빌드
+
+Xcode(Swift 5.10 이상)가 있어야 한다. macOS 13 이상에서 돈다.
 
 ```sh
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./build.sh
-open "/Applications/CokacRemote Viewer.app"
+./build.sh                                 # 임시 서명
+./build.sh "서명 신원 이름" [키체인 경로]     # 고정된 인증서로 서명
 ```
 
-| File | Role |
-|---|---|
-| `KeyRouter.swift` | The rules: pass a key on, send it to the host, or drop it (no AppKit dependency) |
-| `KeyMap.swift` | macOS key codes to the W3C `KeyboardEvent.code` values the host uses |
-| `KeyCapture.swift` | The HID event tap, system shortcuts, crash guard, and secure-input detection |
-| `StreamMonitor.swift` | Video progress checks, recovery, and the diagnostic log |
-| `ViewerController.swift` | The WebKit window, page state and clipboard bridge, downloads, file chooser |
-| `AppDelegate.swift` | Menus, permission, and app activation |
+`build/` 에만 만들고 설치하지 않는다. 앞에 만든 앱은 `build/previous/` 로 옮긴다.
+임시 서명은 빌드마다 달라져서 손쉬운 사용 권한을 다시 켜야 한다.
 
-To test the video state decisions and recovery, run `node --test Tests/StreamMonitor.test.mjs` in the project root. To test the key rules, run `swift test` on a Mac.
-
-Safari's Web Inspector can attach to the page only after `defaults write com.cokacdir.cokacremote.viewer WebInspector -bool YES` and a restart of the app.
-
-### WebKit playout-delay regression test
-
-An optional test, run on Linux, that connects a real TailRTC sender to Playwright WebKit. It needs Swift, CMake, the OpenSSL 3 development files, FFmpeg with libx264, and Python Playwright with WebKit. It also needs the `tailrtc` folder of the host repository ([cokactail](https://github.com/kstost/cokactail)), which is licensed under AGPL-3.0; pass its path with `--rtc`.
+**앱 이름 · bundle id · 자료 폴더 이름은 `Packaging/app.env` 한 곳에서 정한다.** 아이콘은 이렇게 다시 그린다.
 
 ```sh
-python3 Tests/playout/replay.py --ip <this computer's IPv4 address>
+swift scripts/make-icon.swift <빈 작업 폴더> Packaging/AppIcon.icns
 ```
 
-It plays a single-colour H.264 video while switching the receiver target automatic → 30 ms → automatic → 50 ms → automatic, and checks that `decoded` and `shown` rise together in each stage, before and after the fix.
+`scripts/make-dmg.sh` · `ensure-signing.sh` 는 원본의 배포용 스크립트다. 원본 이름과 `build.sh` 의 옛 약속에 기대므로
+이 사본에서는 쓸 수 없다. 공개 배포를 정하면 그때 고친다.
 
-### Making a release
+| 파일 | 하는 일 |
+|---|---|
+| `AppDelegate.swift` | 메뉴 · 권한 · 앱이 앞에 오고 물러나는 것 |
+| `ViewerController.swift` | 창 하나, 목록과 연결 화면 바꾸기, 끊는 순서 |
+| `RemoteSession.swift` · `PageBridge.swift` | 연결 하나의 웹 화면 · 페이지와 주고받는 메시지 |
+| `ServerListView.swift` · `ServerEditor.swift` · `RemoteToolbar.swift` | 목록 · 고치기 창 · 도구 막대 |
+| `ServerStore.swift` · `HostAddress.swift` | 목록 파일 · 주소 풀기와 자기 주소 판정 |
+| `KeyRouter.swift` · `KeyMap.swift` · `KeyCapture.swift` | 키 판정 · 키 이름 · 가로채기 |
+| `StreamMonitor.swift` | 영상 감시(원본 그대로) |
 
-Raise the version in `Packaging/Info.plist`, commit, and run `scripts/make-dmg.sh` on a Mac. It finds the certificate and the notarization profile, builds, signs and notarizes, writes the DMG, `SHA256SUMS.txt` and release notes to `dist/`, and tags the commit `v<version>`. It does not push or publish; it ends by printing the commands for that. `scripts/make-dmg.sh --help` lists the options.
+## 시험
 
-## Disclaimer
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+node --test Tests/StreamMonitor.test.mjs
+```
 
-CokacRemote Viewer is provided free of charge, "AS IS", without warranty of any kind, either express or implied. The software may contain bugs, errors, security vulnerabilities, or other defects and is not guaranteed to operate correctly, reliably, or securely under all circumstances.
+앱을 켜지 않는다. 루프백에 띄운 가짜 호스트로 연결 · 끊기 · 다시 연결을 보고, 이 Mac 의 단축키 · 클립보드 · 보안 입력은 건드리지 않는다.
+`Tests/KeyRouterTests/capslock-recording.txt` 는 Caps Lock 을 실제로 15번 누른 기록에서 키 신호만 뽑은 것이다.
 
-**Use this software entirely at your own risk.**
+화면은 창을 띄우지 않고 그림으로 남겨 본다.
 
-To the maximum extent permitted by applicable law, the developers and contributors shall not be held liable for any damages or losses arising from the use of or inability to use this software, including but not limited to data loss, data corruption, privacy breaches, unauthorized access, unintended remote actions, system failures, financial losses, business interruptions, or any other direct, indirect, incidental, or consequential damages.
+```sh
+SHOTS_DIR=<폴더> DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --filter ScreenTests/testDrawScreens
+```
 
-Users are responsible for maintaining appropriate backups, implementing adequate security measures, and ensuring that the software is suitable for their intended use.
+## 보증 없음
 
-## License
-
-CokacRemote Viewer is released under the [GNU Affero General Public License v3.0](LICENSE). The source code is at <https://github.com/kstost/cokactail-viewer>.
+이 소프트웨어는 있는 그대로 제공되며 어떤 보증도 없다. 쓰다가 생긴 손해는 쓴 사람의 책임이다. 자세한 것은 [LICENSE](LICENSE) 15 · 16조에 있다.

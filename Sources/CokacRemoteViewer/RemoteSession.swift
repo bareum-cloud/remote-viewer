@@ -1,0 +1,477 @@
+import AppKit
+import WebKit
+
+/// 어디에 어떻게 붙을지. 접속 코드는 여기(메모리)에만 있다.
+struct ConnectionTarget {
+    var origin: URL
+    var code: String?
+    var name: String
+    var languageKey: LanguageKey
+    var keepCodeForRetry = true
+
+    init(server: Server) throws {
+        guard let address = HostAddress.parse(server.address) else { throw BadAddress() }
+        origin = address.origin
+        code = nil
+        name = server.name
+        languageKey = server.languageKey
+    }
+
+    init(address: HostAddress) {
+        origin = address.origin
+        code = address.code
+        name = address.host
+        languageKey = Server.Kind.mac.defaultLanguageKey
+    }
+
+    struct BadAddress: LocalizedError {
+        var errorDescription: String? {
+            "주소를 알아보지 못했습니다. my-mac.tailnet.ts.net 이나 100.x.y.z:7443 처럼 적어 주세요."
+        }
+    }
+}
+
+/// 연결 하나 = 화면 하나. 연결할 때마다 새 WKWebView 와 새 번호로 만들고, 떠나면 버린다.
+///
+/// 페이지 메시지와 탐색 콜백은 자기 번호가 창의 지금 번호일 때만 듣는다. 그래서 떠난 연결이
+/// 늦게 보낸 것이 새 연결이나 서버 목록에 닿을 길이 없다. 창과 공유하는 상태는 두지 않는다.
+final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
+    let id: Int
+    let origin: URL
+    let webView: WKWebView
+    private(set) var remoteShowing = false
+    private(set) var inputGeneration = 0
+    /// The host's sign-in form is on screen (reported by the page bridge).
+    private(set) var loginShowing = false
+    /// 첫 화면이 왔다. 그 전에는 빈 웹 화면 대신 「연결하는 중」을 보인다.
+    private(set) var pageArrived = false
+    /// 로그인 양식에 한 번 대신 넣을 코드. 넣었거나, 양식이 필요 없었거나, 떠나면 지운다.
+    private(set) var code: String?
+
+    private weak var owner: ViewerController?
+    private let capture: KeyCapture
+    private let keepCodeForRetry: Bool
+    private var openSheets: [NSWindow] = []
+    private var leaveCompletion: (() -> Void)?
+
+    private var isCurrent: Bool { owner?.currentID == id }
+
+    init(id: Int, target: ConnectionTarget, owner: ViewerController, capture: KeyCapture,
+         dataStore: WKWebsiteDataStore, frame: NSRect) {
+        self.id = id
+        origin = target.origin
+        code = target.code
+        self.owner = owner
+        self.capture = capture
+        self.keepCodeForRetry = target.keepCodeForRetry
+
+        let config = WKWebViewConfiguration()
+        config.mediaTypesRequiringUserActionForPlayback = []
+        // 페이지 요소 전체 화면은 웹 화면을 WebKit 의 별도 창으로 옮겨 도구 막대(연결 끊기)를
+        // 없앤다. 끄면 호스트 페이지가 제 전체 화면 단추를 스스로 숨긴다. 창 전체 화면만 쓴다.
+        config.preferences.isElementFullscreenEnabled = false
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        config.websiteDataStore = dataStore
+        webView = WKWebView(frame: frame, configuration: config)
+        super.init()
+
+        let bridge = PageBridge(owner: self)
+        let content = config.userContentController
+        content.add(bridge, name: PageBridge.stateHandler)
+        content.add(bridge, name: PageBridge.clipboardHandler)
+        content.add(bridge, name: PageBridge.statsHandler)
+        content.addScriptMessageHandler(bridge, contentWorld: .page, name: PageBridge.clipboardReadHandler)
+        content.addUserScript(WKUserScript(source: StreamMonitor.script,
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        content.addUserScript(WKUserScript(source: PageBridge.clipboardScript,
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        content.addUserScript(WKUserScript(source: PageBridge.stateScript,
+                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = false
+        webView.allowsMagnification = false
+        // Safari's Web Inspector can attach only when asked for:
+        //   defaults write <bundle id> WebInspector -bool YES
+        if #available(macOS 13.3, *) {
+            webView.isInspectable = UserDefaults.standard.bool(forKey: "WebInspector")
+        }
+    }
+
+    // MARK: - 들어가기 · 떠나기
+
+    /// 여는 것은 origin 뿐이다. 코드가 든 주소를 열면 WebKit 이력의 `initialURL` 에 남는다.
+    func start() {
+        guard isCurrent else { return }
+        webView.load(URLRequest(url: origin))
+    }
+
+    /// 키 뗌을 같은 입력 채널의 복구까지만 보관한다.
+    func releaseKeys(_ scripts: [String]) {
+        guard !scripts.isEmpty else { return }
+        evaluate("window.trvInput?.release(\(inputGeneration), function () {\n\(scripts.joined(separator: "\n"))\n});")
+    }
+
+    func forwardKey(_ script: String, release: Bool) {
+        if release {
+            releaseKeys([script])
+        } else {
+            evaluate("if (window.trvInput?.generation() === \(inputGeneration) && window.trvPictureReady?.()) { \(script) }")
+        }
+    }
+
+    func takeRetryCode() -> String? {
+        defer { code = nil }
+        return keepCodeForRetry ? code : nil
+    }
+
+    func evaluate(_ script: String) {
+        webView.evaluateJavaScript(script, completionHandler: nil)
+    }
+
+    /// 이 연결의 웹 화면에만 대고: 눌린 키를 떼고 → 페이지를 떠난다(호스트 페이지가 `pagehide` 에서
+    /// 세션 삭제를 보낸다) → 끝났다고 알린다. 페이지가 멎어 있어도 `limit` 안에 끝난다.
+    func leave(releasing scripts: [String], limit: TimeInterval = 2, completion: @escaping () -> Void) {
+        code = nil
+        remoteShowing = false
+        loginShowing = false
+        leaveCompletion = completion
+        for sheet in openSheets { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
+        openSheets.removeAll()
+
+        let content = webView.configuration.userContentController
+        content.removeAllScriptMessageHandlers()
+        content.removeAllUserScripts()
+        webView.uiDelegate = nil
+
+        let farewell = (scripts + [PageBridge.blurLoginScript + ";"]).joined(separator: "\n")
+        webView.evaluateJavaScript(farewell) { [weak self] _, _ in
+            guard let self, self.leaveCompletion != nil else { return }
+            self.webView.load(URLRequest(url: Self.blank))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
+            guard let self, self.leaveCompletion != nil else { return }
+            Log.write("connection \(self.id): page did not leave in time, dropping it")
+            self.finishLeaving()
+        }
+    }
+
+    private static let blank = URL(string: "about:blank")!
+
+    private func finishLeaving() {
+        guard let done = leaveCompletion else { return }
+        leaveCompletion = nil
+        webView.navigationDelegate = nil
+        webView.stopLoading()
+        done()
+    }
+
+    // MARK: - Page bridge
+
+    /// True for a message from the main frame of the host page this session is connected to.
+    func isHostPage(_ frame: WKFrameInfo) -> Bool {
+        guard frame.isMainFrame else { return false }
+        let source = frame.securityOrigin
+        return Self.sameOrigin(origin, scheme: source.`protocol`, host: source.host,
+                               port: source.port == 0 ? nil : source.port)
+    }
+
+    func receive(_ name: String, _ body: [String: Any]) {
+        guard isCurrent else { return }
+        switch name {
+        case PageBridge.stateHandler:
+            let wasLogin = loginShowing
+            let generation = body["generation"] as? Int ?? 0
+            let showing = body["remote"] as? Bool == true
+            if remoteShowing && (!showing || inputGeneration != generation) {
+                releaseKeys(capture.stopRemoteInput())
+            }
+            inputGeneration = generation
+            remoteShowing = showing
+            loginShowing = body["login"] as? Bool == true
+            if body["connected"] as? Bool == true { code = nil } // 쿠키로 들어가 코드가 필요 없었다.
+            owner?.sessionChanged(self)
+            if loginShowing { focusLoginField(); submitCodeOnce() } else if wasLogin { leaveLoginField() }
+        case PageBridge.clipboardHandler:
+            if let text = body["text"] as? String, text.utf8.count <= 16 * 1024 * 1024 {
+                owner?.writeClipboard(text)
+            }
+        case PageBridge.statsHandler:
+            if let line = body["line"] as? String { Log.write("stream " + String(line.prefix(1200))) }
+        default:
+            break
+        }
+    }
+
+    private func submitCodeOnce() {
+        guard let code else { return }
+        self.code = nil
+        webView.callAsyncJavaScript(PageBridge.submitCodeScript, arguments: ["code": code],
+                                    in: nil, in: .defaultClient) { result in
+            // 값도 오류 글도 남기지 않는다.
+            if case .success = result { Log.write("access code entered once") } else { Log.write("access code not entered") }
+        }
+    }
+
+    /// The password form is the one place the page needs real keyboard focus (on the
+    /// remote screen keys are injected as events). Hand the keyboard to the web view
+    /// again so WebKit treats the page as focused, then focus the field.
+    func focusLoginField() {
+        guard isCurrent, let host = webView.window, !webView.isHiddenOrHasHiddenAncestor else { return }
+        if !host.isKeyWindow && host.isVisible && NSApp.isActive && host.attachedSheet == nil {
+            host.makeKeyAndOrderFront(nil)
+        }
+        host.makeFirstResponder(nil)
+        let accepted = host.makeFirstResponder(webView)
+        webView.evaluateJavaScript(PageBridge.focusLoginScript) { result, error in
+            let page = (result as? String) ?? (error == nil ? "no result" : "error")
+            Log.write("login form shown: key=\(host.isKeyWindow) appActive=\(NSApp.isActive) webViewFirstResponder=\(accepted) page[\(page)]")
+        }
+    }
+
+    /// The sign-in form is gone: take focus off the password field. WebKit can still leave
+    /// Secure Event Input on after that (it did until the app was switched away from and
+    /// back), so KeyCapture switches this process's own off once the remote screen is up.
+    private func leaveLoginField() {
+        evaluate(PageBridge.blurLoginScript)
+    }
+
+    /// This Mac's clipboard as plain text, for the host page's clipboard sync. Only the
+    /// length is logged, never the text. Nil while the remote screen is not in front: what
+    /// is copied in other apps while the viewer is in the background stays on this Mac.
+    func localClipboardText() -> String? {
+        guard isCurrent, capture.remoteInFront else {
+            Log.write("clipboard read by page: refused, remote screen not in front")
+            return nil
+        }
+        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        guard text.utf8.count <= 16 * 1024 * 1024 else {
+            Log.write("clipboard read by page: text too large, returned empty")
+            return ""
+        }
+        Log.write("clipboard read by page: \(text.utf8.count) bytes")
+        return text
+    }
+
+    // MARK: - Navigation policy
+
+    private static func sameOrigin(_ origin: URL, scheme: String?, host: String?, port: Int?) -> Bool {
+        func bare(_ host: String?) -> String? {
+            host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        }
+        guard let scheme = scheme?.lowercased(), scheme == origin.scheme?.lowercased() else { return false }
+        let standard = scheme == "https" ? 443 : 80
+        return bare(host) == bare(origin.host) && (port ?? standard) == (origin.port ?? standard)
+    }
+
+    /// Opens a link that leaves the host in the default browser. Web links only: the page
+    /// must not be able to start other apps or open local files through their URL schemes.
+    private func openExternally(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+            Log.write("external link not opened: scheme=\(url.scheme ?? "none")")
+            return
+        }
+        _ = NSWorkspace.shared.open(url)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard isCurrent else {
+            // 떠나는 중: 빈 화면으로 가는 것만 허락한다.
+            decisionHandler(navigationAction.request.url == Self.blank ? .allow : .cancel)
+            return
+        }
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if scheme == "about" || scheme == "blob" || scheme == "data"
+            || Self.sameOrigin(origin, scheme: scheme, host: url.host, port: url.port) {
+            decisionHandler(.allow)
+            return
+        }
+        // Anything leaving the host opens in the default browser instead of replacing the session.
+        if navigationAction.targetFrame?.isMainFrame ?? true {
+            openExternally(url)
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if let http = navigationResponse.response as? HTTPURLResponse,
+           let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
+           disposition.lowercased().hasPrefix("attachment") {
+            decisionHandler(.download)
+            return
+        }
+        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .download)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = DownloadSaver.shared
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = DownloadSaver.shared
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard isCurrent else { return }
+        Log.write("connection \(id): navigation started: \(origin.host ?? "?")")
+        releaseKeys(capture.stopRemoteInput())
+        inputGeneration = 0
+        loginShowing = false
+        remoteShowing = false
+        owner?.sessionChanged(self)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard isCurrent else { return }
+        pageArrived = true
+        owner?.sessionChanged(self)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard isCurrent else { return finishLeavingIfBlank() }
+        owner?.sessionLoaded(self)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard isCurrent else { return finishLeaving() }
+        owner?.sessionProcessExited(self)
+    }
+
+    /// 떠나기 시작하기 전에 열던 화면이 이제야 끝난 것은 떠난 것이 아니다.
+    private func finishLeavingIfBlank() {
+        if webView.url == Self.blank { finishLeaving() }
+    }
+
+    private func failed(_ error: Error) {
+        let nsError = error as NSError
+        // Cancelled loads and navigations turned into downloads are not failures.
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+        if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }
+        guard isCurrent else { return finishLeavingIfBlank() }
+        // 오류 글에는 주소가 들어 있을 수 있어 종류와 번호만 남긴다.
+        Log.write("connection \(id): load error: \(nsError.domain) \(nsError.code)")
+        owner?.session(self, failed: Self.explain(nsError))
+    }
+
+    private static func explain(_ error: NSError) -> String {
+        guard error.domain == NSURLErrorDomain else { return "페이지를 열지 못했습니다(오류 \(error.code))." }
+        switch error.code {
+        case NSURLErrorTimedOut: return "응답이 없습니다. 그 컴퓨터가 켜져 있는지, Tailscale 이 연결되어 있는지 확인해 주세요."
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "그 이름의 컴퓨터를 찾지 못했습니다. 주소와 Tailscale 연결을 확인해 주세요."
+        case NSURLErrorCannotConnectToHost: return "컴퓨터에는 닿았지만 TailRemote 가 받지 않습니다. 실행 중인지, 포트가 맞는지 확인해 주세요."
+        case NSURLErrorNotConnectedToInternet: return "이 Mac 이 네트워크에 연결되어 있지 않습니다."
+        case NSURLErrorNetworkConnectionLost: return "연결이 도중에 끊어졌습니다."
+        case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
+             NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
+             NSURLErrorServerCertificateNotYetValid:
+            return "보안 연결(https)을 맺지 못했습니다. Direct 주소라면 http:// 를 붙이거나 포트 7444 로 적어 주세요."
+        default: return "연결하지 못했습니다(오류 \(error.code))."
+        }
+    }
+
+    // MARK: - UI delegate
+
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if isCurrent, let url = navigationAction.request.url {
+            openExternally(url)
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        present(alert.window, "page alert", show: { alert.beginSheetModal(for: $0, completionHandler: $1) }) { _ in
+            completionHandler()
+        }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.addButton(withTitle: "확인")
+        alert.addButton(withTitle: "취소")
+        present(alert.window, "page confirm", show: { alert.beginSheetModal(for: $0, completionHandler: $1) }) {
+            completionHandler($0 == .alertFirstButtonReturn)
+        }
+    }
+
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.canChooseFiles = true
+        present(panel, "file open panel", show: { panel.beginSheetModal(for: $0, completionHandler: $1) }) {
+            completionHandler($0 == .OK ? panel.urls : nil)
+        }
+    }
+
+    /// 페이지가 띄우는 창은 모두 이 연결의 창에 붙인다. 떠날 때 함께 닫혀 WebKit 이 답을 받는다.
+    private func present(_ sheet: NSWindow, _ reason: String,
+                         show: (NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void,
+                         done: @escaping (NSApplication.ModalResponse) -> Void) {
+        guard isCurrent, let window = webView.window else { return done(.cancel) }
+        openSheets.append(sheet)
+        capture.beginSuspend(reason)
+        show(window) { [weak self, capture] response in
+            capture.endSuspend(reason)
+            self?.openSheets.removeAll { $0 === sheet }
+            done(response)
+        }
+    }
+}
+
+/// Downloads (host → this Mac file transfer). 받는 중에 연결을 끊어도 끝까지 받도록 연결과 따로 산다.
+final class DownloadSaver: NSObject, WKDownloadDelegate {
+    static let shared = DownloadSaver()
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        var name = (suggestedFilename as NSString).lastPathComponent
+        if name.isEmpty || name == "." || name == ".." { name = "download" }
+        let base = (name as NSString).deletingPathExtension
+        let ext = (name as NSString).pathExtension
+        var destination = directory.appendingPathComponent(name)
+        var counter = 1
+        while FileManager.default.fileExists(atPath: destination.path) {
+            counter += 1
+            let candidate = ext.isEmpty ? "\(base) \(counter)" : "\(base) \(counter).\(ext)"
+            destination = directory.appendingPathComponent(candidate)
+        }
+        completionHandler(destination)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        _ = NSApp.requestUserAttention(.informationalRequest)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        NSSound.beep()
+    }
+}

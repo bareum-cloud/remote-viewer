@@ -1,41 +1,55 @@
 #!/bin/bash
-# Builds "CokacRemote Viewer.app", signs it, and installs it to /Applications.
-#   SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" ./build.sh
-#   INSTALL=0 ./build.sh   # build only (.build/CokacRemote Viewer.app)
-#   RELEASE=1 ./build.sh   # sign with a secure timestamp, as notarization requires
+# 앱을 build/ 폴더에 만들고 서명한다. 설치하지 않는다.
+#   ./build.sh                                  # 임시 서명(-)
+#   ./build.sh "서명 신원 이름"                  # 그 인증서로 서명
+#   ./build.sh "서명 신원 이름" <키체인 경로>     # 전용 키체인에 든 인증서로 서명
+# 임시 서명은 빌드할 때마다 달라져서 손쉬운 사용 권한을 다시 켜야 한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-: "${SIGN_IDENTITY:?SIGN_IDENTITY를 지정하세요. 예: SIGN_IDENTITY=\"Developer ID Application: Name (TEAMID)\" ./build.sh}"
+identity="${1:--}"
+keychain="${2:-}"
+# shellcheck source=Packaging/app.env
+source Packaging/app.env
 
-# Some setups resolve a Command Line Tools SDK that xcodebuild cannot read; use Xcode's.
-if ! xcrun --show-sdk-version >/dev/null 2>&1; then
-    export SDKROOT="$(xcodebuild -version -sdk macosx Path)"
+# Command Line Tools 만 골라져 있어도 Xcode 가 있으면 그것을 쓴다.
+if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
 arch="${ARCH:-$(uname -m)}"
 swift build -c release --arch "$arch"
 bin_dir="$(swift build -c release --arch "$arch" --show-bin-path)"
 
-app=".build/CokacRemote Viewer.app"
-rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin_dir/CokacRemoteViewer" "$app/Contents/MacOS/CokacRemoteViewer"
-cp Packaging/Info.plist "$app/Contents/Info.plist"
-cp Packaging/CokacRemoteViewer.icns "$app/Contents/Resources/"
-# Every copy of the app carries its license (AGPL-3.0).
-cp LICENSE "$app/Contents/Resources/"
-
-# Everyday builds skip Apple's timestamp server so they work offline. A build that will
-# be notarized needs the real timestamp.
-if [[ "${RELEASE:-0}" == "1" ]]; then timestamp=--timestamp; else timestamp=--timestamp=none; fi
-codesign --force --options runtime "$timestamp" --sign "$SIGN_IDENTITY" "$app"
-codesign --verify --deep --strict "$app"
-echo "Built $app"
-
-if [[ "${INSTALL:-1}" == "1" ]]; then
-    dest="/Applications/CokacRemote Viewer.app"
-    rm -rf "$dest"
-    ditto "$app" "$dest"
-    echo "Installed $dest"
+# 새 폴더에 온전히 만든 뒤에만 자리를 바꾼다. 앞 빌드는 지우지 않고 build/previous/ 로 옮긴다.
+stamp="$(date +%Y%m%d-%H%M%S)-$$"
+stage="build/stage/$stamp"
+staged="$stage/$APP_NAME.app"
+app="build/$APP_NAME.app"
+mkdir -p "$staged/Contents/MacOS" "$staged/Contents/Resources"
+cp "$bin_dir/CokacRemoteViewer" "$staged/Contents/MacOS/$EXECUTABLE"
+sed -e "s|@APP_NAME@|$APP_NAME|g" -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" \
+    -e "s|@DATA_FOLDER@|$DATA_FOLDER|g" -e "s|@EXECUTABLE@|$EXECUTABLE|g" \
+    Packaging/Info.plist > "$staged/Contents/Info.plist"
+plutil -lint -s "$staged/Contents/Info.plist"
+if grep -q '<string>@' "$staged/Contents/Info.plist"; then
+    echo "오류: Info.plist 에 채우지 못한 자리가 있습니다" >&2
+    exit 1
 fi
+cp Packaging/AppIcon.icns "$staged/Contents/Resources/"
+# 앱의 모든 사본에 라이선스를 넣는다(AGPL-3.0).
+cp LICENSE "$staged/Contents/Resources/"
+
+sign=(codesign --force --options runtime --timestamp=none --sign "$identity")
+if [[ -n "$keychain" ]]; then sign+=(--keychain "$keychain"); fi
+"${sign[@]}" "$staged"
+codesign --verify --deep --strict "$staged"
+
+previous="build/previous/$stamp"
+mkdir -p "$previous"
+xcrun clang -Wall -Wextra -Werror scripts/swap-app.c -o "$stage/swap-app"
+"$stage/swap-app" "$staged" "$app" "$previous/$APP_NAME.app"
+if [[ ! -e "$previous/$APP_NAME.app" ]]; then rmdir "$previous"; fi
+rm "$stage/swap-app"
+rmdir "$stage"
+echo "만들었습니다: $PWD/$app (서명: $identity)"

@@ -4,15 +4,15 @@ import Foundation
 /// HID tap and UI thread. Only the serial queue touches the writer and formatter.
 /// Lines go to the file only (mode 0600), not to the system log other processes can read.
 enum Log {
-    static let url = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".cokacremoteclient/log.txt")
-    private static let queue = DispatchQueue(label: "com.cokacdir.cokacremote.viewer.log", qos: .utility)
+    static let url = AppInfo.dataDirectory.appendingPathComponent("log.txt")
+    private static let queue = DispatchQueue(label: "remote-viewer.log", qos: .utility)
     private static var file: FileHandle?
     private static var size: UInt64 = 0
     private static let limit: UInt64 = 5 * 1024 * 1024
     private static let formatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(identifier: "Asia/Seoul") ?? .current
         return formatter
     }()
 
@@ -31,7 +31,7 @@ enum Log {
     }
 
     static func start() {
-        write("---- CokacRemote Viewer launch ----")
+        write("---- launch ----")
     }
 
     static func write(_ message: String) {
@@ -54,7 +54,7 @@ enum Log {
                 size += UInt64(data.count)
             } catch {
                 file = nil
-                NSLog("CokacRemoteViewer log error: %@", error.localizedDescription)
+                NSLog("log error: %@", error.localizedDescription)
             }
         }
     }
