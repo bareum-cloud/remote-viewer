@@ -124,7 +124,8 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     /// 접속 코드를 받는 칸(`LoginHelp.script` 참고)이 아니면 넣지 않는다.
     static let submitCodeScript = """
     var f = document.getElementById('authToken'), form = document.getElementById('authForm');
-    if (location.origin !== new URL(expected).origin || !f || !form || f.form !== form ||
+    if (location.origin !== new URL(expected).origin || new URL(document.baseURI).origin !== location.origin ||
+        !f || !form || f.form !== form ||
         form.hidden || f.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return false;
     f.value = code;
     window.dispatchEvent(new Event('bareumAutoStart'));

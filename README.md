@@ -96,8 +96,8 @@ The app refuses to connect to the Mac it runs on, because every key would come b
 - If the picture freezes after connecting, choose **보기 → 영상 다시 표시** (View → Show video again).
 - **Caps Lock** switches between Korean and English on the remote computer. Choose the key it sends for each
   server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock
-  support. **Send Raw Caps Lock** preserves the explicit Caps Lock setting. Windows defaults to Lang1.
-  If only one keyboard has a custom mapping, restoring it can apply that mapping to all keyboards.
+  support. **Send Raw Caps Lock** also sends the uppercase state. Windows defaults to Lang1.
+  While connected, pressing Caps Lock also switches between Korean and English on this Mac.
 
 In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `⌘N` adds, `⌘E` edits and `⌘P` pins.
 

@@ -46,7 +46,7 @@ final class ServerEditor: NSObject {
         let title = NSTextField(labelWithString: server == nil ? Strings.addServer : Strings.editServer) // Bareum
         title.font = .preferredFont(forTextStyle: .headline)
         let hint = NSTextField(wrappingLabelWithString:
-            Strings.languageHelp) // Bareum
+            Strings.languageHelp + "\n" + Strings.rawCapsLockHelp) // Bareum
         hint.font = .preferredFont(forTextStyle: .subheadline)
         hint.textColor = .secondaryLabelColor
         for label in [hint, errorLabel] {

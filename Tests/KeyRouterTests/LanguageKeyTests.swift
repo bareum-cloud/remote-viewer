@@ -66,21 +66,26 @@ final class LanguageKeyTests: XCTestCase {
     }
 
     func testFifteenRealPressesSwitchExactlyFifteenTimes() throws {
-        for key in LanguageKey.allCases {
+        let signals = try recording()
+        for (key, supported) in LanguageKey.allCases.map({ ($0, false) }) + [(.auto, true)] {
             let capture = capture(key)
-            for signal in try recording() {
+            capture.hostSupportsCapsLock = supported
+            let resolved = key.resolved(hostSupportsCapsLock: supported)
+            for signal in signals {
                 XCTAssertTrue(capture.process(signal.event, flags: signal.flags), "\(signal) 이 이 Mac 에 샜다")
             }
-            let last = KeyMap.keys[key.keyCodes.last!]!.code
+            let last = KeyMap.keys[resolved.keyCodes.last!]!.code
             // 기록에는 사람이 직접 누른 Control+Space 가 한 번 있다.
-            let typed = key == .controlSpace ? 1 : 0
+            let typed = resolved == .controlSpace ? 1 : 0
             let presses = sent.filter { sentKey in
-                sentKey.code == last && sentKey.down && ((key != .controlOptionSpace && key != .auto) || sentKey.modifiers == "ctrl+alt")
+                sentKey.code == last && sentKey.down && (resolved != .controlOptionSpace || sentKey.modifiers == "ctrl+alt")
             }
             XCTAssertEqual(presses.count, 15 + typed, "\(key)")
-            if key != .capsLock {
-                XCTAssertFalse(sent.contains { $0.caps }, "\(key): Caps 비트가 원격으로 갔다")
-            }
+            let expectedCaps = signals.filter { signal in
+                signal.event == .media(nxKey: 4, down: true, isRepeat: false)
+                    && key == .capsLock && signal.flags.contains(.capsLock)
+            }.count
+            XCTAssertEqual(presses.filter(\.caps).count, expectedCaps, "\(key)")
         }
     }
 
@@ -154,16 +159,9 @@ final class LanguageKeyTests: XCTestCase {
         XCTAssertEqual(sent.filter { $0.down }.map(\.code), ["ControlLeft", "AltLeft", "Space"])
     }
 
-    /// 길게 누른 뒤 이 Mac 의 Caps 가 켜진 채로 남아도 원격에 대문자가 찍히지 않는다.
-    func testLeftoverCapsStateDoesNotReachOrdinaryKeys() {
+    func testLeftoverCapsStateDoesNotReachVolumeKeys() {
         let mac = capture(.controlOptionSpace)
-        mac.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock])
-        mac.process(.keyUp(keyCode: 0), flags: [.capsLock])
         mac.process(.media(nxKey: 0, down: true, isRepeat: false), flags: [.capsLock])
-        XCTAssertEqual(sent.map(\.caps), [false, false, false])
-
-        let plain = capture(.capsLock)
-        plain.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock])
-        XCTAssertEqual(sent.map(\.caps), [true])
+        XCTAssertEqual(sent.map(\.caps), [false])
     }
 }

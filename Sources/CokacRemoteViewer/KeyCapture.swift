@@ -73,7 +73,6 @@ final class KeyCapture: @unchecked Sendable {
     } // Bareum
 
     private var router = KeyRouter()
-    private lazy var capsLockCapture = simulated ? nil : CapsLockCapture() // Bareum
     /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).
     private let simulated: Bool
     private let secureInput: SecureInput
@@ -296,11 +295,7 @@ final class KeyCapture: @unchecked Sendable {
         }
         _ = verifyTap()
         update()
-        disableInactiveTap() // Bareum
-    }
-
-    private func disableInactiveTap() { // Bareum
-        if !appActive, router.capsLockRemapState != .restoring, let tap {
+        if !active, let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
         }
     }
@@ -363,13 +358,11 @@ final class KeyCapture: @unchecked Sendable {
         armed = false
         router.setArmed(false)
         restoreShortcuts()
-        capsLockCapture?.finish() // Bareum
     }
 
     /// Re-enables shortcuts a previous run left disabled (crash or force quit).
     func restoreLeftovers() {
         SymbolicHotKeys.restore()
-        capsLockCapture?.removeLeftover() // Bareum
     }
 
     private func update() {
@@ -381,21 +374,11 @@ final class KeyCapture: @unchecked Sendable {
             armed = shouldArm
             router.setArmed(shouldArm)
             if shouldArm {
-                if (UserDefaults.standard.object(forKey: "TISRomanSwitchState") as? NSNumber)?.boolValue != false { // Bareum
-                    capsLockCapture?.start { [weak self] in self?.router.capsLockRemapState = $0 } // Bareum
-                } // Bareum
                 if !simulated { SymbolicHotKeys.disable() }
                 secureInputReleases = 0
                 updateSecureInput()
             } else {
                 restoreShortcuts()
-                if let capsLockCapture, router.capsLockRemapState != .disabled { // Bareum
-                    router.capsLockRemapState = .restoring
-                    capsLockCapture.stop { [weak self] in
-                        self?.router.capsLockRemapState = .disabled
-                        self?.disableInactiveTap()
-                    }
-                }
             }
         }
         onStateChange?()
@@ -462,7 +445,7 @@ final class KeyCapture: @unchecked Sendable {
         }
         // Not capturing and not a key this app is still holding on the host: the tap has
         // already let it pass, so leave it to the sign-in form or the local dialog.
-        guard armed || router.capsLockRemapState == .restoring || router.isTracking(routed) else { return false }
+        guard armed || router.isTracking(routed) else { return false }
         let raw = event.cgEvent?.flags.rawValue ?? UInt64(event.modifierFlags.rawValue)
         return process(routed, flags: KeyRouter.Flags(rawValue: raw), viaApp: true)
     }
@@ -471,11 +454,7 @@ final class KeyCapture: @unchecked Sendable {
     /// event was consumed.
     @discardableResult
     func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false) -> Bool {
-        if !appActive { // Bareum
-            guard router.capsLockRemapState == .restoring else { return false }
-            return router.route(routed, flags: flags).consume
-        }
-        guard verifyTap() else { return false }
+        guard appActive, verifyTap() else { return false }
         let outcome = router.route(routed, flags: flags)
         if shouldLog(routed, flags: flags) {
             Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")
@@ -502,9 +481,8 @@ final class KeyCapture: @unchecked Sendable {
         case .flagsChanged, .media:
             return true
         case let .keyDown(keyCode, _):
-            let log = chord || (armed && keyCode == CapsLockCapture.standInKeyCode) // Bareum
-            if log { loggedDown.insert(keyCode) }
-            return log
+            if chord { loggedDown.insert(keyCode) }
+            return chord
         case let .keyUp(keyCode):
             return loggedDown.remove(keyCode) != nil || chord
         }

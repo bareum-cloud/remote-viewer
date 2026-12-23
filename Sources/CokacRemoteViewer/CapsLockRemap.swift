@@ -22,7 +22,7 @@ final class CapsLockRemap: @unchecked Sendable {
     private let log: (String) -> Void
     private let queue = DispatchQueue(label: "com.cokacdir.cokacremote.viewer.capslock", qos: .userInitiated)
     // Touched only on the queue.
-    private var helper: (process: CapsLockProcess, hold: FileHandle)? // Bareum
+    private var helper: (process: Process, hold: FileHandle)?
 
     init(tool: String = "/usr/bin/hidutil", log: @escaping (String) -> Void) {
         self.tool = tool
@@ -34,8 +34,8 @@ final class CapsLockRemap: @unchecked Sendable {
         queue.async { completion(self.start()) }
     }
 
-    func disable(done: @escaping (Bool) -> Void = { _ in }) { // Bareum
-        queue.async { done(self.stop()) } // Bareum
+    func disable() {
+        queue.async { self.stop() }
     }
 
     /// Returns once everything asked for so far has been done. Call on quit.
@@ -48,31 +48,56 @@ final class CapsLockRemap: @unchecked Sendable {
         queue.async {
             guard self.helper == nil, let current = self.read(), self.isRemapped(current),
                   let original = self.original(of: current) else { return }
-            self.log(self.restore(original) ? "Caps Lock leftover removed" : "Caps Lock restore failed") // Bareum
+            _ = self.run(["property", "--set", Self.json(original)])
+            self.log("Caps Lock mapping of an earlier run removed")
         }
     }
 
-    private func start() -> Bool { // Bareum
+    private func start() -> Bool {
         if helper != nil { return true }
-        let hold = Pipe(), ready = Pipe()
-        let process = Self.helperProcess(tool: tool, hold: hold, ready: ready)
-        guard let running = try? CapsLockProcess(process) else { return false }
-        helper = (running, hold.fileHandleForWriting)
-        guard ready.fileHandleForReading.readData(ofLength: 1) == Data([1]) else {
-            _ = stop()
+        guard let current = read() else { return false }
+        guard let original = original(of: current) else {
+            log("Caps Lock not remapped: the keyboards have different key mappings")
             return false
         }
-        log("Caps Lock remapped")
+        guard !original.contains(where: { $0.source == Self.standIn.source }) else {
+            log("Caps Lock not remapped: it already has a mapping of its own")
+            return false
+        }
+        guard startHelper(restoring: original) else {
+            log("Caps Lock not remapped: the helper did not start")
+            return false
+        }
+        _ = run(["property", "--set", Self.json(original + [Self.standIn])])
+        guard let changed = read(), isRemapped(changed) else {
+            log("Caps Lock not remapped: macOS did not take the mapping")
+            stop()
+            return false
+        }
+        log("Caps Lock remapped: this Mac does not act on it")
         return true
     }
 
-    private func stop() -> Bool { // Bareum
-        guard let (process, hold) = helper else { return true }
+    private func startHelper(restoring original: [Pair]) -> Bool {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "trap '' HUP INT TERM; cat >/dev/null; exec \"$1\" property --set \"$2\"",
+                             "sh", tool, Self.json(original)]
+        process.standardInput = pipe
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        helper = (process, pipe.fileHandleForWriting)
+        return true
+    }
+
+    private func stop() {
+        guard let (process, hold) = helper else { return }
         helper = nil
         try? hold.close()
-        let restored = process.waitForExit() == 0 // Bareum
-        log("Caps Lock mapping \(restored ? "restored" : "could not be restored")") // Bareum
-        return restored // Bareum
+        process.waitUntilExit()
+        log("Caps Lock mapping \(process.terminationStatus == 0 ? "restored" : "could not be restored")")
     }
 
     private func isRemapped(_ mappings: [[Pair]]) -> Bool {
@@ -80,13 +105,13 @@ final class CapsLockRemap: @unchecked Sendable {
     }
 
     /// The user's own mapping. Setting one applies to every keyboard, so nil if they differ.
-    func original(of mappings: [[Pair]]) -> [Pair]? {
+    private func original(of mappings: [[Pair]]) -> [Pair]? {
         let own = mappings.map { $0.filter { $0 != Self.standIn } }.filter { !$0.isEmpty }
         guard let first = own.first else { return [] }
         return own.allSatisfy { $0 == first } ? first : nil
     }
 
-    func read() -> [[Pair]]? {
+    private func read() -> [[Pair]]? {
         guard let output = run(["property", "--get", "UserKeyMapping"]) else {
             log("hidutil could not read the key mapping")
             return nil
@@ -98,7 +123,7 @@ final class CapsLockRemap: @unchecked Sendable {
         return mappings
     }
 
-    func run(_ arguments: [String]) -> String? {
+    private func run(_ arguments: [String]) -> String? {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: tool)
@@ -106,9 +131,10 @@ final class CapsLockRemap: @unchecked Sendable {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        guard let running = try? CapsLockProcess(process) else { return nil } // Bareum
+        do { try process.run() } catch { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return running.waitForExit() == 0 ? String(decoding: data, as: UTF8.self) : nil // Bareum
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
 
     // MARK: - hidutil's formats

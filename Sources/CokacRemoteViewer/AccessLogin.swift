@@ -18,6 +18,7 @@ enum AccessLogin {
         const field = document.getElementById('authToken');
         if (event.target !== form || !field || field.form !== form ||
             field.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return;
+        if (automatic) event.preventDefault();
         const attempt = {event, automatic, code: field.value.trim()};
         pending = attempt;
         setTimeout(() => { if (pending === attempt) pending = null; }, 0);
@@ -25,13 +26,15 @@ enum AccessLogin {
       window.fetch = function(url, options) {
         const attempt = pending;
         if (!attempt || !attempt.event.eventPhase || !attempt.code || url !== '/api/auth' ||
-            options?.method !== 'POST' || new URL(url, document.baseURI).origin !== location.origin)
+            options?.method !== 'POST')
           return fetch.apply(this, arguments);
         pending = null;
         const {code, automatic} = attempt;
-        const response = fetch.apply(this, arguments);
+        // 응답을 검사하기 전에 요청 본문이 다른 주소로 전달될 수 있으므로 리디렉트를 막는다.
+        const endpoint = location.origin + '/api/auth';
+        const response = fetch.call(this, endpoint, {...options, mode:'same-origin', redirect:'error'});
         response.then(r => {
-          if (r.redirected || r.url !== location.origin + '/api/auth' ||
+          if (r.redirected || r.url !== endpoint ||
               (r.status !== 200 && r.status !== 401)) return;
           window.webkit.messageHandlers.bareumAuth.postMessage({code, automatic, status:r.status});
         }, () => {});

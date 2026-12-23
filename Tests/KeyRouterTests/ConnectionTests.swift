@@ -80,6 +80,57 @@ final class ConnectionTests: XCTestCase {
 
     // MARK: -
 
+    func testCapsLockPassesImmediatelyWhenDisconnectedOrInactive() {
+        connectWithCode()
+        let press = KeyRouter.Event.media(nxKey: 4, down: true, isRepeat: false)
+        let flags = KeyRouter.Flags.capsLock
+        XCTAssertTrue(capture.process(press, flags: flags))
+        capture.setAppActive(false)
+        XCTAssertFalse(capture.process(press, flags: flags))
+        XCTAssertFalse(capture.process(.flagsChanged(keyCode: 57), flags: flags))
+        capture.setAppActive(true)
+        XCTAssertTrue(capture.process(press, flags: flags))
+        viewer.disconnect()
+        XCTAssertFalse(capture.process(press, flags: flags))
+        XCTAssertFalse(capture.process(.flagsChanged(keyCode: 57), flags: flags))
+    }
+
+    func testCapsLockAndLetterOutputForEveryLanguageKey() throws {
+        connectWithCode()
+        let page = try XCTUnwrap(viewer.current?.webView)
+        let settings: [(LanguageKey, Bool, String)] = [
+            (.auto, false, "Space ctrl alt"),
+            (.auto, true, "CapsLock"),
+            (.controlOptionSpace, false, "Space ctrl alt"),
+            (.controlSpace, false, "Space ctrl"),
+            (.lang1, false, "Lang1"),
+            (.capsLock, false, "CapsLock"),
+        ]
+        XCTAssertEqual(Set(settings.map { $0.0 }), Set(LanguageKey.allCases))
+        for (key, supported, switchKey) in settings {
+            capture.languageKey = key
+            capture.hostSupportsCapsLock = supported
+            for locked in [false, true] {
+                let before = js("keys.length", in: page) as? Int ?? 0
+                capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
+                capture.process(.flagsChanged(keyCode: 57), flags: [.capsLock])
+                if locked {
+                    capture.process(.media(nxKey: 4, down: true, isRepeat: true), flags: [.capsLock])
+                }
+                let flags: KeyRouter.Flags = locked ? [.capsLock] : []
+                capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: flags)
+                capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: flags)
+                capture.process(.keyUp(keyCode: 0), flags: flags)
+
+                let events = try XCTUnwrap(js("keys.slice(\(before))", in: page) as? [String])
+                let expectedSwitch = "+" + switchKey + (key == .capsLock ? " caps" : "")
+                XCTAssertEqual(events.filter { $0 == expectedSwitch }.count, 1, "\(key), \(locked): \(events)")
+                let suffix = locked && key == .capsLock ? " caps" : ""
+                XCTAssertEqual(Array(events.suffix(2)), ["+KeyA" + suffix, "-KeyA" + suffix], "\(key), \(locked)")
+            }
+        }
+    }
+
     func testConnectDisconnectConnectAgain() throws {
         connectWithCode()
         let first = try XCTUnwrap(viewer.current)

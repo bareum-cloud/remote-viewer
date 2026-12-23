@@ -98,6 +98,8 @@ enum Strings {
     static let reloadHelp = text("이 서버에 새로 연결합니다", "Reconnect to this server")
     static let lang1 = text("한/영 키 (Lang1)", "Korean/English Key (Lang1)")
     static let rawCapsLock = text("Caps Lock 신호 그대로", "Send Raw Caps Lock")
+    static let rawCapsLockHelp = text("「Caps Lock 신호 그대로」에서 길게 눌러 대문자 고정을 켜면 원격에도 대문자로 들어갑니다.",
+                                     "With Send Raw Caps Lock, holding Caps Lock to turn it on also enables uppercase typing on the remote computer.")
     static let needsAccessibility = text("⚠︎ 손쉬운 사용 권한이 필요합니다", "⚠︎ Accessibility permission is required")
     static let tapUnavailable = text("⚠︎ 이 Mac에 키를 보냅니다. 키보드 가로채기를 복구하는 중입니다", "⚠︎ Keys go to this Mac while keyboard capture is being restored")
     static let anotherApp = text("다른 앱", "Another app")
