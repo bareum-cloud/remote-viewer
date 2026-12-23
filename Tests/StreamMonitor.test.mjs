@@ -7,9 +7,12 @@ import vm from 'node:vm';
 const swift = readFileSync(new URL('../Sources/CokacRemoteViewer/StreamMonitor.swift', import.meta.url), 'utf8');
 const script = swift.split('#"""')[1].split('"""#')[0];
 
-function setup(rvfc = true) {
+function setup(rvfc = true, {state = 'connected', fetch = async (_, options) => options} = {}) {
   let now = 0, tick, callback, frame = 0, src, attachments = 0;
   const logs = [], sent = [], overlay = {hidden:true};
+  const hints = [];
+  const card = {append: hint => hints.push(hint)};
+  overlay.querySelector = selector => selector === '.connectionCard' ? card : null;
   const track = Object.assign(new EventTarget(), {readyState:'live', kind:'video', id:'a'});
   const stream = src = {getVideoTracks:()=>[track], getAudioTracks:()=>[]};
   const stage = {contains: node => node === video};
@@ -24,29 +27,33 @@ function setup(rvfc = true) {
   const stats = {id:'v', kind:'video', type:'inbound-rtp', framesDecoded:10, framesReceived:10, bytesReceived:1000};
   const channel = Object.assign(new EventTarget(), {label:'input', readyState:'open', bufferedAmount:0, send:msg=>sent.push(msg)});
   class Peer extends EventTarget {
-    connectionState='connected';
+    connectionState='new';
     signalingState='stable';
     iceConnectionState='checking';
     iceGatheringState='complete';
     createDataChannel(label) { return label === 'input' ? channel : {label}; }
     async setRemoteDescription(description) {
       if (description.type !== 'answer') throw new Error('invalid answer');
+      await description.pending;
     }
+    close() { this.connectionState = 'closed'; }
     getReceivers() { return [{track}]; }
     async getStats() { return new Map([['v',{...stats,timestamp:now}]]); }
   }
   const listeners = {};
-  const window = {fetch:(url,options)=>options, RTCPeerConnection:Peer, webkit:{messageHandlers:{trvStats:{postMessage:m=>logs.push(m.line)}}},
+  const window = {fetch, RTCPeerConnection:Peer, webkit:{messageHandlers:{trvStats:{postMessage:m=>logs.push(m.line)}}},
     addEventListener:(name,fn)=>listeners[name]=fn, dispatchEvent:event=>listeners[event.type]?.(event)};
   const document = Object.assign(new EventTarget(), {
-    hidden:false, hasFocus:()=>true, getElementById:id=>({stage,screen:video,connection:overlay})[id]
+    hidden:false, hasFocus:()=>true, getElementById:id=>({stage,screen:video,connection:overlay})[id],
+    createElement: () => ({style: {}, hidden: false})
   });
   vm.runInNewContext(script, {window, document, AbortController, Event, performance:{now:()=>now}, setInterval:(fn,ms)=>{ if(ms===1000) tick=fn; }});
   const pc = new Peer();
+  pc.connectionState = state;
   assert.equal(pc.createDataChannel('input'), channel);
   pc.createDataChannel('mouse');
-  async function step({bytes=6000,received=30,decoded=30,shown=30,clock=1}={}) {
-    now+=1000;
+  async function step({bytes=6000,received=30,decoded=30,shown=30,clock=1,elapsed=1000}={}) {
+    now+=elapsed;
     stats.bytesReceived+=bytes;
     stats.framesReceived+=received;
     stats.framesDecoded+=decoded;
@@ -57,20 +64,117 @@ function setup(rvfc = true) {
     assert.ok(!logs.some(l=>l.includes('monitor error')),logs.at(-1));
   }
   async function run(n,opts) { while(n-- > 0) await step(opts); }
-  return {run, step, logs, sent, window, channel, video, pc, overlay, document, stream, track,
+  return {run, step, logs, sent, window, channel, video, pc, overlay, document, stream, track, hints,
           attachments:()=>attachments, fire:name=>listeners[name]({target:video})};
 }
 const idle = {bytes:0,received:0,decoded:0,shown:0,clock:0};
 
-test('connection diagnostics log a successful remote description and only state at the timeout', async () => {
-  const m = setup();
-  await assert.rejects(m.pc.setRemoteDescription({type: 'wrong'}), /invalid answer/);
-  assert.ok(!m.logs.some(line => line.includes('setRemoteDescription')));
-  await m.pc.setRemoteDescription({type: 'answer', sdp: 'sample payload'});
-  m.window.trvLogConnectionWait();
-  assert.equal(m.logs.at(-2), 'pc1 setRemoteDescription completed');
-  assert.equal(m.logs.at(-1), 'connection wait 15s signaling=stable ice=checking gathering=complete');
-  assert.ok(!m.logs.some(line => line.includes('sample payload')));
+const answer = {type: 'answer', sdp: 'sample payload 192.0.2.1'};
+const visible = m => m.hints.filter(hint => !hint.hidden).length;
+
+test('only an applied answer on a peer still in new after five seconds shows help', async t => {
+  for (const [label, prepare, expected] of [
+    ['initial stalled peer', m => m.pc.setRemoteDescription(answer), 1],
+    ['waiting for host installation', async () => {}, 0],
+    ['initial retry after installation', async m => {
+      await m.pc.setRemoteDescription(answer);
+      m.pc.connectionState = 'connecting';
+    }, 0],
+    ['automatic reconnection', async m => {
+      await m.pc.setRemoteDescription(answer);
+      m.pc.connectionState = 'connecting';
+      m.pc.iceConnectionState = 'checking';
+    }, 0],
+    ['first frame retry', async m => {
+      await m.pc.setRemoteDescription(answer);
+      m.pc.connectionState = 'connected';
+      m.video.srcObject = null;
+    }, 0],
+    ['screen switch', async m => {
+      await m.pc.setRemoteDescription(answer);
+      new m.pc.constructor().createDataChannel('input');
+    }, 0],
+    ['rejected answer', m => assert.rejects(m.pc.setRemoteDescription({type: 'wrong'}), /invalid answer/), 0],
+    ['close before deadline', async m => {
+      await m.pc.setRemoteDescription(answer);
+      m.pc.close();
+    }, 0],
+    ['late answer for replaced peer', async m => {
+      const applying = m.pc.setRemoteDescription(answer);
+      new m.pc.constructor().createDataChannel('input');
+      await applying;
+    }, 0],
+  ]) {
+    await t.test(label, async () => {
+      const m = setup(true, {state: 'new'});
+      await prepare(m);
+      await m.step({elapsed: 4900});
+      assert.equal(visible(m), 0);
+      if (expected) await m.pc.setRemoteDescription(answer);
+      await m.step({elapsed: 100});
+      assert.equal(visible(m), expected);
+      await m.step();
+      assert.equal(m.hints.length, expected);
+      assert.equal(m.logs.filter(line => line.includes('connection wait 5s')).length, expected);
+      if (expected) {
+        assert.match(m.hints[0].textContent, /로컬 네트워크 허용 창.*새로고침/);
+        assert.ok(m.logs.includes('pc1 setRemoteDescription completed'));
+        assert.ok(m.logs.some(line => line.endsWith('connection wait 5s signaling=stable ice=checking gathering=complete')));
+        assert.doesNotMatch([...m.logs, m.hints[0].textContent].join('\n'), /sample payload|192\.0\.2\.1/);
+      }
+    });
+  }
+});
+
+test('a peer connecting at 4.9 seconds never shows help', async () => {
+  const m = setup(true, {state: 'new'});
+  await m.pc.setRemoteDescription(answer);
+  await m.step({elapsed: 4900});
+  m.pc.connectionState = 'connecting';
+  await m.step({elapsed: 100});
+  assert.equal(m.hints.length, 0);
+});
+
+test('help disappears on the next tick after progress, close, or replacement', async () => {
+  for (const stop of [m => { m.pc.connectionState = 'connecting'; }, m => m.pc.close(),
+    m => new m.pc.constructor().createDataChannel('input')]) {
+    const m = setup(true, {state: 'new'});
+    await m.pc.setRemoteDescription(answer);
+    await m.run(5);
+    assert.equal(visible(m), 1);
+    stop(m);
+    await m.step();
+    assert.equal(visible(m), 0);
+  }
+});
+
+test('offer errors, HTTP errors, and a pending or failed body leave retry to the host', async () => {
+  let response;
+  const m = setup(true, {state: 'new', fetch: () => response});
+  const sendOffer = () => m.window.fetch('/api/offer', post(offer));
+  response = Promise.reject(new Error('request failed'));
+  assert.equal(sendOffer(), response);
+  await assert.rejects(response, /request failed/);
+  response = Promise.resolve(new Response(null, {status: 403}));
+  assert.equal((await sendOffer()).ok, false);
+  response = Promise.resolve({ok: true, json: async () => { throw new Error('body failed'); }});
+  await assert.rejects((await sendOffer()).json(), /body failed/);
+
+  let finishBody;
+  const body = new Promise(resolve => { finishBody = resolve; });
+  const successful = {ok: true, json: () => body};
+  response = Promise.resolve(successful);
+  assert.equal(sendOffer(), response);
+  assert.equal(await response, successful);
+  const applying = successful.json().then(description => m.pc.setRemoteDescription(description));
+  await m.run(6);
+  assert.equal(m.hints.length, 0);
+  finishBody(answer);
+  await applying;
+  await m.run(4);
+  assert.equal(m.hints.length, 0);
+  await m.step();
+  assert.equal(visible(m), 1);
 });
 
 test('static screen remains idle, one input without media prompts a single keyframe', async()=>{
@@ -142,6 +246,7 @@ test('time without a connection is not reported as a timer delay',async()=>{
   await m.run(15);
   assert.ok(m.logs.some(l=>l.endsWith(' closed')));
   const next=new m.pc.constructor();
+  next.connectionState='connected';
   next.createDataChannel('input');
   await m.run(3);
   assert.ok(m.logs.some(l=>l.startsWith('pc2 connected')));
@@ -201,29 +306,29 @@ const offer = {
        'm=audio 9 UDP/TLS/RTP/SAVPF 111','a=mid:1','a=rtpmap:111 opus/48000/2',''].join('\r\n')
 };
 
-test('initial offer keeps codecs, TWCC, audio and the local description intact',()=>{
+test('initial offer keeps codecs, TWCC, audio and the local description intact',async()=>{
   const {window,logs}=setup();
   const original=post(offer);
-  const result=window.fetch('/api/offer',original);
+  const result=await window.fetch('/api/offer',original);
   const sdp=offer.sdp.replace('a=extmap:5 '+uri+'\r\n','');
   assert.deepEqual(JSON.parse(result.body),{...offer,sdp});
   assert.equal(result.headers,original.headers);
   assert.deepEqual(JSON.parse(original.body),offer);
   assert.ok(logs.some(l=>l.includes('playoutDelay=removed')));
   assert.ok(!logs.join('').includes('private-display'));
-  assert.equal(window.fetch('/api/offer',result),result);
-  assert.equal(window.fetch('/api/status',original),original);
-  assert.equal(window.fetch('https://other.example/api/offer',original),original);
+  assert.equal(await window.fetch('/api/offer',result),result);
+  assert.equal(await window.fetch('/api/status',original),original);
+  assert.equal(await window.fetch('https://other.example/api/offer',original),original);
 });
 
-test('audio renegotiation only removes the exact video extension, including directional IDs',()=>{
+test('audio renegotiation only removes the exact video extension, including directional IDs',async()=>{
   const {window}=setup();
   const before='v=0\nm=audio 9 UDP/TLS/RTP/SAVPF 111\na=extmap:5 '+uri+'\nm=video 9 UDP/TLS/RTP/SAVPF 104\n';
   const after='a=extmap:4 '+uri+'-other\na=rtpmap:104 H265/90000\n';
   const options=post({sdp:before+'a=extmap:12/recvonly '+uri+'\n'+after});
-  const result=window.fetch('/api/sessions/s1/audio',options);
+  const result=await window.fetch('/api/sessions/s1/audio',options);
   assert.deepEqual(JSON.parse(result.body),{sdp:before+after});
-  assert.equal(window.fetch('/api/sessions/s1/display',options),options);
+  assert.equal(await window.fetch('/api/sessions/s1/display',options),options);
 });
 
 test('answer and receiver targets are logged on change, without SDP data',async()=>{
@@ -257,6 +362,7 @@ test('only the matching reliable channel flushes deferred releases before report
   m.channel.dispatchEvent(new Event('close'));
   assert.equal(input.open(m.track), false);
   const next = new m.pc.constructor();
+  next.connectionState = 'connected';
   next.createDataChannel('input');
   input.release(original, () => events.push('stale up'));
   m.channel.readyState = 'open';

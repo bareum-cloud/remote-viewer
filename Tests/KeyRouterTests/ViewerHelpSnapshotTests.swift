@@ -35,30 +35,6 @@ final class ViewerHelpSnapshotTests: XCTestCase {
             XCTAssertEqual(try page.script("return !!document.getElementById('bareum-login-help');") as? Bool, true)
             try page.snapshot(to: destination.appendingPathComponent("login-\(name).png"))
         }
-        for (_, page) in pages {
-            _ = try page.script("""
-            document.getElementById('authForm').hidden = true;
-            document.getElementById('connection').classList.remove('failed');
-            document.getElementById('connectionTitle').textContent = 'Connecting to your desktop…';
-            """ + "\n" + PageBridge.connectionHelpScript)
-        }
-        for (name, page) in pages {
-            awaitCompletion("15초 연결 안내", timeout: 25) { done in
-                page.webView.callAsyncJavaScript("""
-                if (!document.getElementById('bareum-connection-help')) {
-                  await new Promise(resolve => new MutationObserver((_, observer) => {
-                    if (!document.getElementById('bareum-connection-help')) return;
-                    observer.disconnect();
-                    resolve();
-                  }).observe(document.querySelector('.connectionCard'), {childList: true}));
-                }
-                """, arguments: [:], in: nil, in: .defaultClient) { _ in done() }
-            }
-            XCTAssertEqual(try page.script("return document.getElementById('bareum-connection-help')?.hidden === false;") as? Bool, true)
-            try page.snapshot(to: destination.appendingPathComponent("connection-\(name).png"))
-            _ = try page.script("document.getElementById('connection').hidden = true;")
-            XCTAssertEqual(try page.script("return document.getElementById('bareum-connection-help')?.hidden === true;") as? Bool, true)
-        }
     }
 }
 

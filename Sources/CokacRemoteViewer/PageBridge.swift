@@ -152,55 +152,6 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     help.firstElementChild.textContent = '「' + serverName + '」의 접속 코드 6자를 넣어 주세요';
     """#
 
-    static let connectionHelpScript = #"""
-    (() => {
-      const connection = document.getElementById('connection');
-      const card = connection?.querySelector('.connectionCard');
-      if (!card) return;
-      const auth = document.getElementById('authForm');
-      const updateButton = document.getElementById('updateButton');
-      let installing = updateButton?.dataset.state === 'installing';
-      let timer = null, help;
-      function waiting() {
-        // 호스트는 영상이 재생되면 카드를 닫는다. 재연결 때는 이전 영상이 남을 수 있다.
-        return !installing && !connection.hidden && (!auth || auth.hidden) &&
-          !connection.classList.contains('failed');
-      }
-      function update(changes = []) {
-        if (changes.some(change => change.target === updateButton)) {
-          installing = updateButton.dataset.state === 'installing';
-        }
-        // 설치 대기가 시간 초과로 끝나도 호스트 버튼에는 이전 상태가 남는다.
-        if (connection.classList.contains('failed')) installing = false;
-        if (!waiting()) {
-          clearTimeout(timer);
-          timer = null;
-          if (help) help.hidden = true;
-          return;
-        }
-        if (timer !== null || (help && !help.hidden)) return;
-        timer = setTimeout(() => {
-          timer = null;
-          if (!waiting()) return;
-          if (!help) {
-            help = document.createElement('p');
-            help.id = 'bareum-connection-help';
-            help.style.cssText = 'max-width:260px;color:inherit;word-break:keep-all;margin:0;font-size:13px;line-height:1.5';
-            help.textContent = '연결이 오래 걸립니다. 시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크에서 허용을 확인하고 새로고침을 눌러 보세요.';
-            card.append(help);
-          }
-          help.hidden = false;
-          window.trvLogConnectionWait?.();
-        }, 15000);
-      }
-      const observer = new MutationObserver(update);
-      observer.observe(connection, {attributeFilter: ['hidden', 'class']});
-      if (auth) observer.observe(auth, {attributeFilter: ['hidden']});
-      if (updateButton) observer.observe(updateButton, {attributeFilter: ['data-state']});
-      update();
-    })();
-    """#
-
     /// Focuses the password field and reports what the page thinks about focus.
     static let focusLoginScript = """
     (function () {

@@ -87,8 +87,6 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: PageBridge.stateScript,
                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        content.addUserScript(WKUserScript(source: PageBridge.connectionHelpScript,
-                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         webView.navigationDelegate = self
         webView.uiDelegate = self

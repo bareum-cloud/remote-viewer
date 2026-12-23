@@ -5,6 +5,8 @@ enum LocalNetworkPrivacy {
     /// TN3179의 방법으로 허용 창을 요청한다. UDP connect는 자료를 보내지 않는다.
     static func request() {
         DispatchQueue.global(qos: .userInitiated).async {
+            var results: [Int32] = []
+            defer { Log.write("local network request attempted=\(results.count) errno=\(results)") }
             var interfaces: UnsafeMutablePointer<ifaddrs>?
             guard getifaddrs(&interfaces) == 0, let first = interfaces else { return }
             defer { freeifaddrs(first) }
@@ -26,19 +28,19 @@ enum LocalNetworkPrivacy {
                     withUnsafeMutableBytes(of: &endpoint.sin6_addr) { bytes in
                         bytes[8...].copyBytes(from: (0..<8).map { _ in UInt8.random(in: .min ... .max) })
                     }
-                    request(at: endpoint)
+                    if let result = request(at: endpoint) { results.append(result) }
                 }
             }
         }
     }
 
-    private static func request(at endpoint: sockaddr_in6) {
+    private static func request(at endpoint: sockaddr_in6) -> Int32? {
         let descriptor = socket(AF_INET6, SOCK_DGRAM, 0)
-        guard descriptor >= 0 else { return }
-        defer { close(descriptor) }
-        withUnsafePointer(to: endpoint) { address in
+        guard descriptor >= 0 else { return nil }
+        defer { _ = close(descriptor) }
+        return withUnsafePointer(to: endpoint) { address in
             address.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                _ = connect(descriptor, $0, socklen_t($0.pointee.sa_len))
+                connect(descriptor, $0, socklen_t($0.pointee.sa_len)) == 0 ? 0 : errno
             }
         }
     }
