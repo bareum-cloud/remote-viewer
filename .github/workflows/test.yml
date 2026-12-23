@@ -1,0 +1,39 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # macOS runners cost money in a private repository, so run only once it is public.
+    if: github.event.repository.visibility == 'public'
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: |
+          swift --version
+          node --version
+      - name: Swift tests
+        run: swift test
+      - name: Node tests
+        run: node --test Tests/StreamMonitor.test.mjs Tests/BuildSwap.test.mjs
+      - name: Build with an ad hoc signature
+        run: ./build.sh
+      - name: The app carries its license
+        run: cmp LICENSE "build/Bareum Remote.app/Contents/Resources/LICENSE"
