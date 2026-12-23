@@ -25,7 +25,7 @@ final class FakeHost {
     var origin: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
 
     /// `delay`: 첫 페이지를 이만큼 늦게 준다. `password`: 접속 코드가 아니라 암호를 묻는 CokacRemote 모양의 양식을 준다.
-    init(delay: TimeInterval = 0, password: Bool = false, probeStatus: String? = nil) throws {
+    init(delay: TimeInterval = 0, readDelay: TimeInterval = 0, password: Bool = false, probeStatus: String? = nil) throws {
         self.probeStatus = probeStatus
         self.password = password
         let parameters = NWParameters.tcp
@@ -36,7 +36,9 @@ final class FakeHost {
         listener.newConnectionHandler = { [weak self] connection in
             guard let self else { return connection.cancel() }
             connection.start(queue: self.queue)
-            self.read(connection, Data(), delay)
+            self.queue.asyncAfter(deadline: .now() + readDelay) {
+                self.read(connection, Data(), delay)
+            }
         }
         listener.start(queue: queue)
         guard ready.wait(timeout: .now() + 5) == .success else { throw CocoaError(.fileReadUnknown) }

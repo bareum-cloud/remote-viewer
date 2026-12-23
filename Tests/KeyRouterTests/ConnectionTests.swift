@@ -670,7 +670,7 @@ extension ConnectionTests {
 extension ConnectionTests {
     func testCookieCleanupWaitsForLogoutOnOtherPort() throws {
         let saved = try register()
-        let other = try FakeHost()
+        let other = try FakeHost(readDelay: 0.1)
         defer { other.stop() }
         try viewer.codes.put(AccessCode(FakeHost.code), for: saved)
         viewer.connect(text: other.origin.absoluteString + "t/" + FakeHost.code)
@@ -683,7 +683,11 @@ extension ConnectionTests {
         try viewer.applyEdit(old: saved, next: saved, change: .clear)
         XCTAssertNil(viewer.current)
         wait("쿠키 삭제") { !self.viewer.cleaningAccess }
-        XCTAssertTrue(other.requests.contains { $0.method == "DELETE" && $0.cookie.contains("tr_direct=") })
+        // 웹 화면을 떠나도 keepalive 요청은 별도로 전송된다. 수신과 쿠키 삭제를 각각 확인한다.
+        wait("세션 삭제 수신") { other.requests.contains { $0.method == "DELETE" } }
+        let deletes = other.requests.filter { $0.method == "DELETE" }
+        XCTAssertEqual(deletes.count, 1)
+        XCTAssertTrue(deletes.first?.cookie.contains("tr_direct=") == true)
         var names: [String]?
         jar.getAllCookies { names = $0.map(\.name) }
         wait("쿠키 확인") { names != nil }
