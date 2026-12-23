@@ -51,8 +51,8 @@ final class ServerStore {
 
         var errorDescription: String? {
             switch self {
-            case let .duplicate(name): return "같은 주소가 이미 「\(name)」(으)로 목록에 있습니다."
-            case .cannotSave: return "서버 목록을 저장하지 못했습니다. 디스크 여유 공간과 폴더 권한을 확인해 주세요."
+            case let .duplicate(name): return Strings.duplicate(name) // Bareum
+            case .cannotSave: return Strings.cannotSave // Bareum
             }
         }
     }

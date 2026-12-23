@@ -28,6 +28,6 @@ do {
                                            userInfo: nil, deliverImmediately: true)
     }
 } catch {
-    fputs("앱의 단일 실행 잠금을 열지 못했습니다.\n", stderr)
+    fputs(Strings.lockFailure, stderr) // Bareum
     exit(EXIT_FAILURE)
 }

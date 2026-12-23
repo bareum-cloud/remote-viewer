@@ -7,16 +7,16 @@ enum ServerProbeBadge {
         let help: String
         switch status {
         case .online:
-            title = "켜짐"; color = .systemGreen; help = "서버가 응답했습니다."
+            title = Strings.online; color = .systemGreen; help = Strings.onlineHelp // Bareum
         case .offline:
-            title = "꺼짐"; color = .systemRed; help = "서버가 연결을 받지 않거나 응답하지 않았습니다."
+            title = Strings.offline; color = .systemRed; help = Strings.offlineHelp // Bareum
         case let .unknownHTTP(code):
-            title = "확인 못 함"; color = .systemOrange; help = "상태 요청에 HTTP \(code) 응답이 왔습니다."
+            title = Strings.unknown; color = .systemOrange; help = Strings.probeHTTP(code) // Bareum
         case let .unknownNetwork(code):
-            title = "확인 못 함"; color = .systemOrange
+            title = Strings.unknown; color = .systemOrange // Bareum
             help = URLError(.init(rawValue: code)).localizedDescription
         case .invalidAddress:
-            title = "확인 못 함"; color = .systemOrange; help = "서버 주소를 읽지 못했습니다."
+            title = Strings.unknown; color = .systemOrange; help = Strings.invalidProbeAddress // Bareum
         }
         let label = NSTextField(labelWithString: "● \(title)")
         label.font = .preferredFont(forTextStyle: .caption1)

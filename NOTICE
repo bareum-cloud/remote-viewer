@@ -1,4 +1,4 @@
-Bareum Remote
+Bareum Remote Viewer
 https://github.com/bareum-cloud/remote-viewer
 
 This program is a modified version of CokacRemote Viewer.
@@ -9,6 +9,7 @@ Original work
   Copyright (C) 2026 Seungtae Kim (kstost) and contributors
   Taken at commit 23a69c80d6dfe8b1bb4be1473b3b087d3f5f6ac6
   (version 1.0.9, 22 December 2026).
+  Updated to version 1.0.10 at commit 2adb4be.
   The commit history of the original is kept in this repository.
 
 Modifications

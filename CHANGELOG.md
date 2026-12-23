@@ -1,8 +1,15 @@
 # Changelog
 
-Changes made in Bareum Remote to the original, [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer).
+Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer).
 Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
+
+## 1.2.0 (build 16)
+
+- Merged CokacRemote Viewer 1.0.10 and used its F20 remap with the configured input-source shortcut.
+- Added cookie-free server status checks while the server list is visible.
+- Added a Caps Lock default for Mac servers and a private rollback copy of the previous server list.
+- Renamed the app and added Korean and English viewer controls and login help.
 
 ## 1.1.0 (build 12) – 2026-12-23
 

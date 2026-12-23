@@ -107,98 +107,6 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     })();
     """
 
-    /// 로그인 상태 보고와 별도로 실행한다. 이름은 WebKit 인자로 받아 화면에 글자로만 넣는다.
-    ///
-    /// TailRemote(접속 코드)와 CokacRemote(암호)는 양식과 입력칸의 id 가 같다. 칸 이름을 접속 코드로 고정해 두는
-    /// `data-i18n-placeholder` 는 TailRemote 에만 있다. 이 표시가 없으면 암호 칸으로 보고 건드리지 않는다.
-    static let loginHelpScript = #"""
-    const form = document.getElementById('authForm');
-    const field = document.getElementById('authToken');
-    if (!form || !form.contains(field)) return;
-    if (field.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return;
-
-    let help = form.querySelector('#bareum-login-help');
-    if (!help) {
-      help = document.createElement('div');
-      help.id = 'bareum-login-help';
-      help.style.cssText = 'max-width:260px;color:inherit;word-break:keep-all;overflow-wrap:anywhere;font-size:13px;line-height:1.5';
-      help.append(document.createElement('strong'));
-      const detail = document.createElement('p');
-      detail.style.margin = '4px 0 0';
-      detail.style.whiteSpace = 'pre-line';
-      detail.textContent = '조작할 컴퓨터의 TailRemote 창에서 접속 코드를 확인해 주세요.\n주소에 /t/ 또는 ?token=이 있으면 그 뒤의 코드를 넣어 주세요.\n연결할 때 쓴 주소를 통째로 붙여 넣어도 됩니다.';
-      help.append(detail);
-      const notice = document.createElement('p');
-      notice.style.margin = '4px 0 0';
-      notice.setAttribute('role', 'alert');
-      help.append(notice);
-      form.prepend(help);
-      const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
-      field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
-
-      // 스킴을 생략하면 HostAddress.parse 와 같이 7444 는 HTTP, 그 밖은 HTTPS 이며 기본 포트는 7443 이다.
-      function readAddress(text) {
-        try {
-          const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
-          const url = new URL(hasScheme ? text : 'https://' + text);
-          if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return null;
-          if (hasScheme) return url;
-
-          // URL 이 생략하는 명시적 기본 포트(443, 80)도 찾아야 한다.
-          const port = url.port || new URL('http://' + text).port || '7443';
-          if (port === '7444') url.protocol = 'http:';
-          url.port = port;
-          return url;
-        } catch { return null; }
-      }
-      function codeIn(url) {
-        let code;
-        try {
-          const path = decodeURIComponent(url.pathname);
-          if (/^\/t\//i.test(path)) code = path.slice(3).split('/').find(Boolean);
-        } catch { return; }
-        if (!code) {
-          const tokens = [...url.searchParams].filter(([key]) => key.toLowerCase() === 'token');
-          if (tokens.length === 1) code = tokens[0][1];
-        }
-        code = code?.trim();
-        return /^[a-z0-9]+$/i.test(code ?? '') ? code : undefined;
-      }
-      function looksLikeAddress(text) {
-        return /[/?#\\]|::|:\d|^\[|^[^\s.]+\.[^\s]+$/.test(text) ||
-          text.toLowerCase() === location.hostname;
-      }
-      field.addEventListener('input', () => { notice.textContent = ''; });
-      field.addEventListener('paste', event => {
-        const text = event.clipboardData?.getData('text/plain').trim() ?? '';
-        notice.textContent = '';
-        let code = /^[a-z0-9]{6}(?:[a-z0-9]{26})?$/i.test(text) ? text : undefined;
-        const addressCount = text.split(/\s+/).filter(looksLikeAddress).length;
-        if (!code && addressCount > 0) {
-          event.preventDefault();
-          // URL 은 탭과 줄바꿈을 없애므로 주소를 읽기 전에 여러 주소가 섞였는지 본다.
-          const multiple = addressCount > 1 ||
-            (text.match(/:\/\//g) || []).length > 1;
-          const url = !multiple && !/[\s\\]/.test(text) ? readAddress(text) : null;
-          if (!multiple && (!url || url.origin !== location.origin)) {
-            notice.textContent = '지금 연결한 주소와 달라서 넣지 않았습니다. 접속 코드만 넣어 주세요.';
-            return;
-          }
-          code = url ? codeIn(url) : undefined;
-          if (!code) {
-            notice.textContent = '주소에서 접속 코드를 하나로 확인할 수 없어 넣지 않았습니다. 접속 코드만 넣어 주세요.';
-            return;
-          }
-        }
-        if (!code) return;
-        event.preventDefault();
-        field.value = code;
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    }
-    help.firstElementChild.textContent = '「' + serverName + '」의 접속 코드를 넣어 주세요';
-    """#
-
     /// Focuses the password field and reports what the page thinks about focus.
     static let focusLoginScript = """
     (function () {
@@ -213,7 +121,7 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     """
 
     /// 접속 코드를 양식에 한 번 대신 넣는다. 코드는 스크립트 글자가 아니라 인자(`code`)로 간다.
-    /// 접속 코드를 받는 칸(`loginHelpScript` 참고)이 아니면 넣지 않는다.
+    /// 접속 코드를 받는 칸(`LoginHelp.script` 참고)이 아니면 넣지 않는다.
     static let submitCodeScript = """
     var f = document.getElementById('authToken'), form = document.getElementById('authForm');
     if (!f || !form || f.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return false;

@@ -23,9 +23,9 @@ final class ServerEditor: NSObject {
 
         let kind = server?.kind ?? .mac
         nameField.stringValue = server?.name ?? name
-        nameField.placeholderString = "비워 두면 주소를 이름으로 씁니다"
+        nameField.placeholderString = Strings.nameHint // Bareum
         addressField.stringValue = server?.address ?? address
-        addressField.placeholderString = "my-mac.tailnet.ts.net 또는 100.x.y.z:7443"
+        addressField.placeholderString = Strings.addressHint // Bareum
         for field in [nameField, addressField] {
             field.usesSingleLineMode = true
             field.cell?.isScrollable = true
@@ -36,15 +36,15 @@ final class ServerEditor: NSObject {
         languagePopup.addItems(withTitles: LanguageKey.allCases.map(\.label))
         choose(server?.languageKey ?? kind.defaultLanguageKey)
         errorLabel.textColor = .systemRed
-        nameField.setAccessibilityLabel("이름")
-        addressField.setAccessibilityLabel("주소")
-        kindControl.setAccessibilityLabel("종류")
-        languagePopup.setAccessibilityLabel("한/영 전환으로 보낼 키")
+        nameField.setAccessibilityLabel(Strings.name) // Bareum
+        addressField.setAccessibilityLabel(Strings.address) // Bareum
+        kindControl.setAccessibilityLabel(Strings.kind) // Bareum
+        languagePopup.setAccessibilityLabel(Strings.languageKey) // Bareum
 
-        let title = NSTextField(labelWithString: server == nil ? "서버 추가" : "서버 고치기")
+        let title = NSTextField(labelWithString: server == nil ? Strings.addServer : Strings.editServer) // Bareum
         title.font = .preferredFont(forTextStyle: .headline)
         let hint = NSTextField(wrappingLabelWithString:
-            "한/영 키(Caps Lock)를 누르면 그 컴퓨터에 이 키를 보냅니다. 그 컴퓨터의 입력 소스 전환 단축키와 같아야 합니다.")
+            Strings.languageHelp) // Bareum
         hint.font = .preferredFont(forTextStyle: .subheadline)
         hint.textColor = .secondaryLabelColor
         for label in [hint, errorLabel] {
@@ -54,10 +54,10 @@ final class ServerEditor: NSObject {
 
         func caption(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
         let grid = NSGridView(views: [
-            [caption("이름"), nameField],
-            [caption("주소"), addressField],
-            [caption("종류"), kindControl],
-            [caption("한/영 전환"), languagePopup],
+            [caption(Strings.name), nameField], // Bareum
+            [caption(Strings.address), addressField], // Bareum
+            [caption(Strings.kind), kindControl], // Bareum
+            [caption(Strings.languageSwitch), languagePopup], // Bareum
             [NSGridCell.emptyContentView, hint],
             [NSGridCell.emptyContentView, errorLabel],
         ])
@@ -70,9 +70,9 @@ final class ServerEditor: NSObject {
         errorRow?.isHidden = true
         for field in [nameField, addressField] { field.widthAnchor.constraint(equalToConstant: 350).isActive = true }
 
-        let save = NSButton(title: "저장", target: self, action: #selector(save(_:)))
+        let save = NSButton(title: Strings.save, target: self, action: #selector(save(_:))) // Bareum
         save.keyEquivalent = "\r"
-        let cancel = NSButton(title: "취소", target: self, action: #selector(cancel(_:)))
+        let cancel = NSButton(title: Strings.cancel, target: self, action: #selector(cancel(_:))) // Bareum
         cancel.keyEquivalent = "\u{1b}"
         for button in [cancel, save] { button.widthAnchor.constraint(greaterThanOrEqualToConstant: 76).isActive = true }
         let buttons = NSStackView(views: [spacer(), cancel, save])

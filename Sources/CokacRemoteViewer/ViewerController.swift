@@ -77,7 +77,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         store.onChange = { [weak self] in self?.storeChanged() }
         list.show(servers: store.servers, recent: store.recent)
         if let name = store.setAside {
-            list.showMessage("서버 목록 파일을 읽지 못해 「\(name)」(으)로 옮겨 두고 빈 목록으로 시작합니다.")
+            list.showMessage(Strings.listReadFailure(name)) // Bareum
         }
         if store.migrationFailed { list.showMessage(ServerStore.Problem.cannotSave.localizedDescription) } // Bareum
         refresh()
@@ -179,14 +179,14 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private func subtitle(waiting: Bool) -> String {
         switch capture.status {
         case .needsPermission:
-            return "⚠︎ 손쉬운 사용 권한이 필요합니다"
+            return Strings.needsAccessibility // Bareum
         case .tapUnavailable:
-            return "⚠︎ 이 Mac에 키를 보냅니다. 키보드 가로채기를 복구하는 중입니다"
+            return Strings.tapUnavailable // Bareum
         case .secureInputBlocked:
-            let holder = capture.secureInputHolder ?? "다른 앱"
-            return "⚠︎ \(holder)이(가) 보안 입력을 켜 두어 이 Mac의 전역 단축키가 먼저 동작할 수 있습니다"
+            let holder = capture.secureInputHolder ?? Strings.anotherApp // Bareum
+            return Strings.secureInput(holder) // Bareum
         case .armed, .localScreen, .released, .inactive:
-            return waiting ? "연결하는 중…" : ""
+            return waiting ? Strings.connecting : "" // Bareum
         }
     }
 
@@ -249,7 +249,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             DispatchQueue.main.async {
                 guard let self, let session, self.currentID == session.id else { return }
                 if refused {
-                    self.session(session, failed: "이 Mac 자신의 주소입니다. 자기 화면에 연결하면 누른 키가 끝없이 되돌아와서 연결하지 않습니다.",
+                    self.session(session, failed: Strings.selfConnection, // Bareum
                                  canRetry: false)
                 } else {
                     self.afterLeaving { [weak session] in session?.start() }
@@ -361,7 +361,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func sessionProcessExited(_ session: RemoteSession) {
         guard session.id == currentID else { return }
         if !screenVisible {
-            self.session(session, failed: "원격 화면을 그리는 프로세스가 꺼져 연결을 끊었습니다.")
+            self.session(session, failed: Strings.contentClosed) // Bareum
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
@@ -369,7 +369,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         lastContentProcessExit = now
         Log.write("web content process terminated\(again ? " again, not reloading" : ", reloading")")
         if again {
-            self.session(session, failed: "화면을 그리는 프로세스가 연달아 꺼졌습니다.")
+            self.session(session, failed: Strings.contentClosedAgain) // Bareum
         } else {
             reload()
         }
@@ -434,6 +434,13 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
+    func editLoginServer(_ session: RemoteSession) { // Bareum
+        guard session === current, screenVisible, session.loginShowing else { return }
+        let address = session.origin.absoluteString
+        if let saved = store.server(address: address) { edit(saved) }
+        else { addServer(address: address, name: currentName ?? "") }
+    }
+
     func addServer(address: String = "", name: String = "") {
         openEditor(ServerEditor(server: nil, name: name, address: address))
     }
@@ -464,13 +471,13 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     static func deleteAlert(for server: Server) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = "「\(server.name)」을(를) 목록에서 지울까요?"
-        alert.informativeText = "\(HostAddress.displayText(server.address))\n목록에서만 지웁니다. 그 컴퓨터에는 아무 일도 일어나지 않습니다."
-        let delete = alert.addButton(withTitle: "지우기")
+        alert.messageText = Strings.confirmRemove(server.name) // Bareum
+        alert.informativeText = Strings.removeHelp(HostAddress.displayText(server.address)) // Bareum
+        let delete = alert.addButton(withTitle: Strings.remove) // Bareum
         delete.hasDestructiveAction = true
         // Return 한 번에 지워지지 않게 한다. Return 은 취소다.
         delete.keyEquivalent = ""
-        alert.addButton(withTitle: "취소").keyEquivalent = "\r"
+        alert.addButton(withTitle: Strings.cancel).keyEquivalent = "\r" // Bareum
         return alert
     }
 
@@ -501,7 +508,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             return current.map { store.server(address: $0.origin.absoluteString) == nil } ?? false
         case #selector(editSelected): return selected != nil
         case #selector(togglePinSelected):
-            item.title = selected?.pinned == true ? "고정 해제" : "맨 위에 고정"
+            item.title = selected?.pinned == true ? Strings.unpin : Strings.pin // Bareum
             return selected != nil
         case #selector(deleteSelected): return !screenVisible && list.hasSelection
         default: return true
@@ -535,7 +542,7 @@ final class ConnectingView: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) 는 쓰지 않는다") }
 
     func show(name: String) {
-        label.stringValue = "\(name)에 연결하는 중입니다"
+        label.stringValue = Strings.connectingTo(name) // Bareum
         if isHidden { spinner.stopAnimation(nil) } else { spinner.startAnimation(nil) }
     }
 }

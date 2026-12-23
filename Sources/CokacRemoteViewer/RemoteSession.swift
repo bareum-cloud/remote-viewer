@@ -26,7 +26,7 @@ struct ConnectionTarget {
 
     struct BadAddress: LocalizedError {
         var errorDescription: String? {
-            "주소를 알아보지 못했습니다. my-mac.tailnet.ts.net 이나 100.x.y.z:7443 처럼 적어 주세요."
+            Strings.badAddress // Bareum
         }
     }
 }
@@ -81,6 +81,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
         content.add(bridge, name: PageBridge.statsHandler)
+        content.add(bridge, contentWorld: .defaultClient, name: LoginHelp.editHandler) // Bareum
         content.addScriptMessageHandler(bridge, contentWorld: .page, name: PageBridge.clipboardReadHandler)
         content.addUserScript(WKUserScript(source: StreamMonitor.script,
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -207,6 +208,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             } else if wasLogin {
                 leaveLoginField()
             }
+        case LoginHelp.editHandler: // Bareum
+            if loginShowing { owner?.editLoginServer(self) } // Bareum
         case PageBridge.clipboardHandler:
             if let text = body["text"] as? String, text.utf8.count <= 16 * 1024 * 1024 {
                 owner?.writeClipboard(text)
@@ -220,7 +223,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func refreshLoginHelp() {
         guard isCurrent, loginShowing, let serverName = owner?.currentName else { return }
-        webView.callAsyncJavaScript(PageBridge.loginHelpScript, arguments: ["serverName": serverName],
+        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName)], // Bareum
                                     in: nil, in: .defaultClient, completionHandler: nil)
     }
 
@@ -397,15 +400,15 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static func explain(_ error: NSError) -> String {
         guard error.domain == NSURLErrorDomain else { return "페이지를 열지 못했습니다(오류 \(error.code))." }
         switch error.code {
-        case NSURLErrorTimedOut: return "응답이 없습니다. 그 컴퓨터가 켜져 있는지, Tailscale 이 연결되어 있는지 확인해 주세요."
-        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "그 이름의 컴퓨터를 찾지 못했습니다. 주소와 Tailscale 연결을 확인해 주세요."
-        case NSURLErrorCannotConnectToHost: return "컴퓨터에는 닿았지만 TailRemote 가 받지 않습니다. 실행 중인지, 포트가 맞는지 확인해 주세요."
-        case NSURLErrorNotConnectedToInternet: return "이 Mac 이 네트워크에 연결되어 있지 않습니다."
-        case NSURLErrorNetworkConnectionLost: return "연결이 도중에 끊어졌습니다."
+        case NSURLErrorTimedOut: return Strings.timedOut // Bareum
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return Strings.hostNotFound // Bareum
+        case NSURLErrorCannotConnectToHost: return Strings.hostNotListening // Bareum
+        case NSURLErrorNotConnectedToInternet: return Strings.noNetwork // Bareum
+        case NSURLErrorNetworkConnectionLost: return Strings.networkLost // Bareum
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
              NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateNotYetValid:
-            return "보안 연결(https)을 맺지 못했습니다. Direct 주소라면 http:// 를 붙이거나 포트 7444 로 적어 주세요."
+            return Strings.tlsFailed // Bareum
         default: return "연결하지 못했습니다(오류 \(error.code))."
         }
     }
@@ -433,8 +436,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = message
-        alert.addButton(withTitle: "확인")
-        alert.addButton(withTitle: "취소")
+        alert.addButton(withTitle: Strings.ok) // Bareum
+        alert.addButton(withTitle: Strings.cancel) // Bareum
         present(alert.window, "page confirm", show: { alert.beginSheetModal(for: $0, completionHandler: $1) }) {
             completionHandler($0 == .alertFirstButtonReturn)
         }

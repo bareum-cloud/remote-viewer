@@ -1,4 +1,4 @@
-# Bareum Remote
+# Bareum Remote Viewer
 
 [한국어](README.ko.md)
 
@@ -12,7 +12,7 @@ shows in its window. The app is a viewer only: the computer you want to control 
 This is a modified version of [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer), under the
 same license (AGPL-3.0). See [Origin and changes](#origin-and-changes).
 
-The app's menus and messages are in Korean. English names are given below next to the Korean ones.
+The app follows your Mac’s language preferences and supports Korean and English.
 
 ## Install
 
@@ -25,7 +25,10 @@ cd remote-viewer
 ./build.sh
 ```
 
-This makes `build/Bareum Remote.app`. Drag it to Applications and open it.
+This makes `build/Bareum Remote Viewer.app`. If upgrading, quit the earlier app and move
+`Bareum Remote.app` out of Applications before copying the new app there. To return to 1.1.0,
+quit the new app and restore the matching `servers.before-1.2-*.json` copy as `servers.json`
+before opening the earlier app.
 
 The build is signed ad hoc, so macOS treats every new build as a different app. After you rebuild, turn the
 Accessibility permission off and on again. To avoid that, sign with a certificate of your own:
@@ -38,7 +41,7 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
    address shown in its window. For a Tailscale address, both computers must be on the same Tailscale network,
    with [HTTPS certificates enabled](https://tailscale.com/docs/how-to/set-up-https-certificates) for that network.
    CokacRemote uses Tailscale addresses only.
-2. **Type that address** in the field at the top of Bareum Remote and press **연결** (Connect). If the address
+2. **Type that address** in the field at the top of Bareum Remote Viewer and press **연결** (Connect). If the address
    contains an access code (`/t/CODE` or `?token=`), the app enters the code for you. To keep the server in the list, use
    **서버 추가…** (Add server) instead, then double-click the entry. The list saves the address **without the
    code**, so you type the code when the sign-in form asks for it, usually only the first time.
@@ -82,9 +85,13 @@ The app refuses to connect to the Mac it runs on, because every key would come b
   **새로고침** (Reload) in the toolbar.
 - If the picture freezes after connecting, choose **보기 → 영상 다시 표시** (View → Show video again).
 - **Caps Lock** switches between Korean and English on the remote computer. Choose the key it sends for each
-  server; it must match the input source shortcut set on that computer.
+  server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock
+  support. **Send Raw Caps Lock** preserves the explicit Caps Lock setting. Windows defaults to Lang1.
 
 In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `⌘N` adds, `⌘E` edits and `⌘P` pins.
+
+While the app is active and the server list is visible, it checks entered server addresses every 15 seconds.
+The check uses `GET /api/status` without cookies and accepts plain HTTP for addresses entered with that scheme.
 
 ## Permissions
 
@@ -140,7 +147,7 @@ while the app is in the background.
 ]}
 ```
 
-`kind` is `mac` or `windows`. `languageKey` is `control-option-space`, `control-space`, `lang1` or `caps-lock`.
+`kind` is `mac` or `windows`. `languageKey` is `auto`, `control-option-space`, `control-space`, `lang1` or `caps-lock`.
 
 ## Origin and changes
 
@@ -165,7 +172,7 @@ Bareum Cloud (바름클라우드) modified it on **23 December 2026**:
 
 ## Names
 
-Bareum Remote is an independent project. It is **not affiliated with, endorsed by or supported by TailRemote,
+Bareum Remote Viewer is an independent project. It is **not affiliated with, endorsed by or supported by TailRemote,
 CokacRemote or Tailscale**. Those names belong to their owners and appear here only to say what the app works
 with. See [TRADEMARKS.md](TRADEMARKS.md).
 

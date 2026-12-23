@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import CokacRemoteViewer
 
-/// 서버 목록 · 고치기 창 · 도구 막대. 창을 화면에 올리지 않는다.
+/// 서버 목록 · 수정 창 · 도구 막대. 창을 화면에 올리지 않는다.
 final class ScreenTests: XCTestCase {
     private let servers = [
         Server(name: "작업실 Mac", address: "https://studio.example.ts.net:7443/", pinned: true),
@@ -71,16 +71,21 @@ final class ScreenTests: XCTestCase {
             func buttons(_ view: NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons) }
             return [cell.accessibilityLabel() ?? ""] + buttons(cell).map { $0.accessibilityLabel() ?? "" }
         }
-        XCTAssertEqual(labels(1), ["작업실 Mac, studio.example.ts.net:7443, Mac, 고정됨", "작업실 Mac에 연결", "작업실 Mac 고치기", "작업실 Mac 더 보기"])
-        XCTAssertEqual(labels(5), ["old.example.ts.net:7443, 최근 접속", "old.example.ts.net:7443에 연결",
-                                   "old.example.ts.net:7443 추가", "old.example.ts.net:7443 더 보기"])
-        XCTAssertEqual(view.menuItems(for: .server(servers[0])).map(\.title), ["연결", "고치기…", "고정 해제", "", "지우기…"])
-        XCTAssertEqual(view.table.accessibilityLabel(), "서버 목록")
+        let savedName = "작업실 Mac"
+        let recentName = "old.example.ts.net:7443"
+        XCTAssertEqual(labels(1), ["\(savedName), studio.example.ts.net:7443, Mac, \(Strings.pinned)",
+                                   Strings.connectTo(savedName), Strings.serverAction(savedName, Strings.edit),
+                                   Strings.moreFor(savedName)])
+        XCTAssertEqual(labels(5), ["\(recentName), \(Strings.recent)", Strings.connectTo(recentName),
+                                   Strings.serverAction(recentName, Strings.add), Strings.moreFor(recentName)])
+        XCTAssertEqual(view.menuItems(for: .server(servers[0])).map(\.title),
+                       [Strings.connect, Strings.editActionMenu, Strings.unpin, "", Strings.removeMenu])
+        XCTAssertEqual(view.table.accessibilityLabel(), Strings.servers)
     }
 
     func testDeleteAlertDoesNotDeleteOnReturn() {
         let alert = ViewerController.deleteAlert(for: servers[0])
-        XCTAssertEqual(alert.buttons.map(\.title), ["지우기", "취소"])
+        XCTAssertEqual(alert.buttons.map(\.title), [Strings.remove, Strings.cancel])
         XCTAssertEqual(alert.buttons.map(\.keyEquivalent), ["", "\r"])
     }
 

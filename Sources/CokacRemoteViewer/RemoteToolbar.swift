@@ -19,8 +19,8 @@ final class RemoteToolbar: NSObject, NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         toolbar.isVisible = false
-        servers.setAccessibilityLabel("서버 바꾸기")
-        servers.toolTip = "다른 서버로 바꿉니다"
+        servers.setAccessibilityLabel(Strings.switchServer) // Bareum
+        servers.toolTip = Strings.switchServerHelp // Bareum
         servers.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
     }
 
@@ -56,26 +56,26 @@ final class RemoteToolbar: NSObject, NSToolbarDelegate {
         let item = NSToolbarItem(itemIdentifier: identifier)
         switch identifier {
         case Self.disconnect:
-            let button = ActionButton("연결 끊기") { [weak self] in self?.onDisconnect?() }
+            let button = ActionButton(Strings.disconnect) { [weak self] in self?.onDisconnect?() } // Bareum
             button.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: nil)
             button.imagePosition = .imageLeading
             button.bezelStyle = .toolbar
             item.view = button
-            item.label = "연결 끊기"
-            item.toolTip = "연결을 끊고 서버 목록으로 돌아갑니다"
+            item.label = Strings.disconnect // Bareum
+            item.toolTip = Strings.disconnectHelp // Bareum
             // 창이 좁아져도 끝까지 남는다.
             item.visibilityPriority = .high
         case Self.picker:
             item.view = servers
-            item.label = "서버"
+            item.label = Strings.server // Bareum
         case Self.reload:
-            let button = ActionButton("", accessibility: "새로고침") { [weak self] in self?.onReload?() }
-            button.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "새로고침")
+            let button = ActionButton("", accessibility: Strings.reload) { [weak self] in self?.onReload?() } // Bareum
+            button.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: Strings.reload) // Bareum
             button.imagePosition = .imageOnly
             button.bezelStyle = .toolbar
             item.view = button
-            item.label = "새로고침"
-            item.toolTip = "이 서버에 새로 연결합니다"
+            item.label = Strings.reload // Bareum
+            item.toolTip = Strings.reloadHelp // Bareum
         default:
             return nil
         }

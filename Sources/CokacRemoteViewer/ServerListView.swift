@@ -40,20 +40,20 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     override init(frame: NSRect) {
         super.init(frame: frame)
 
-        addressField.placeholderString = "my-mac.tailnet.ts.net 또는 100.x.y.z:7443"
+        addressField.placeholderString = Strings.addressHint // Bareum
         addressField.controlSize = .large
         addressField.font = .systemFont(ofSize: NSFont.systemFontSize(for: .large))
         addressField.lineBreakMode = .byTruncatingTail
         addressField.usesSingleLineMode = true
         addressField.cell?.isScrollable = true
-        addressField.setAccessibilityLabel("연결할 주소")
+        addressField.setAccessibilityLabel(Strings.connectAddress) // Bareum
         addressField.target = self
         addressField.action = #selector(connectText(_:))
         addressField.cell?.sendsActionOnEndEditing = false
 
-        let connect = NSButton(title: "연결", target: self, action: #selector(connectText(_:)))
+        let connect = NSButton(title: Strings.connect, target: self, action: #selector(connectText(_:))) // Bareum
         connect.controlSize = .large
-        connect.setAccessibilityLabel("적은 주소에 연결")
+        connect.setAccessibilityLabel(Strings.connectEntered) // Bareum
         connect.setContentHuggingPriority(.required, for: .horizontal)
         let addressRow = NSStackView(views: [addressField, connect])
         addressRow.spacing = 8
@@ -72,8 +72,8 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         table.doubleAction = #selector(connectClicked(_:))
         table.onReturn = { [weak self] in self?.connectSelection() }
         table.onDelete = { [weak self] in self?.deleteSelection() }
-        table.setAccessibilityLabel("서버 목록")
-        table.setAccessibilityHelp("화살표로 고르고 Return 으로 연결합니다. Delete 로 지웁니다.")
+        table.setAccessibilityLabel(Strings.servers) // Bareum
+        table.setAccessibilityHelp(Strings.listHelp) // Bareum
         let menu = NSMenu()
         menu.delegate = self
         table.menu = menu
@@ -121,9 +121,9 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     func show(servers: [Server], recent: [String]) {
         let selected = selectedRow?.key
         let index = table.selectedRow
-        rows = [.heading("내 서버", canAdd: true)]
+        rows = [.heading(Strings.savedServers, canAdd: true)] // Bareum
         rows += servers.isEmpty ? [.empty] : servers.map(Row.server)
-        if !recent.isEmpty { rows += [.heading("최근 접속", canAdd: false)] + recent.map(Row.recent) }
+        if !recent.isEmpty { rows += [.heading(Strings.recent, canAdd: false)] + recent.map(Row.recent) } // Bareum
         table.reloadData()
         // 고른 줄이 지워졌으면 그 자리의 다음 줄을 고른다. 키보드로 이어서 쓸 수 있다.
         let same = selected.flatMap { key in rows.firstIndex { $0.key == key } }
@@ -138,7 +138,7 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
             messageBar.clearAction()
             return
         }
-        messageBar.show(text, button: retry == nil ? "닫기" : "다시 시도") { [weak self] in
+        messageBar.show(text, button: retry == nil ? Strings.close : Strings.retry) { [weak self] in // Bareum
             self?.showMessage(nil)
             retry?()
         }
@@ -151,7 +151,7 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     func showOpenConnection(_ name: String?) {
         openBar.isHidden = name == nil
         guard let name else { return }
-        openBar.show("「\(name)」에 연결되어 있습니다.", button: "화면으로 돌아가기") { [weak self] in self?.onBack?() }
+        openBar.show(Strings.connectedTo(name), button: Strings.backToScreen) { [weak self] in self?.onBack?() } // Bareum
     }
 
     func clearAddress() {
@@ -226,18 +226,18 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         switch row {
         case let .server(server):
             return [
-                ActionItem("연결") { [weak self] in self?.onConnect?(server) },
-                ActionItem("고치기…") { [weak self] in self?.onEdit?(server) },
-                ActionItem(server.pinned ? "고정 해제" : "맨 위에 고정") { [weak self] in self?.onTogglePin?(server) },
+                ActionItem(Strings.connect) { [weak self] in self?.onConnect?(server) }, // Bareum
+                ActionItem(Strings.editActionMenu) { [weak self] in self?.onEdit?(server) }, // Bareum
+                ActionItem(server.pinned ? Strings.unpin : Strings.pin) { [weak self] in self?.onTogglePin?(server) }, // Bareum
                 .separator(),
-                ActionItem("지우기…") { [weak self] in self?.onDelete?(server) },
+                ActionItem(Strings.removeMenu) { [weak self] in self?.onDelete?(server) }, // Bareum
             ]
         case let .recent(address):
             return [
-                ActionItem("연결") { [weak self] in self?.onConnectText?(address) },
-                ActionItem("내 서버에 추가…") { [weak self] in self?.onAdd?(address) },
+                ActionItem(Strings.connect) { [weak self] in self?.onConnectText?(address) }, // Bareum
+                ActionItem(Strings.addToSaved) { [weak self] in self?.onAdd?(address) }, // Bareum
                 .separator(),
-                ActionItem("최근 접속에서 지우기") { [weak self] in self?.onDeleteRecent?(address) },
+                ActionItem(Strings.removeRecent) { [weak self] in self?.onDeleteRecent?(address) }, // Bareum
             ]
         case .heading, .empty:
             return []
@@ -270,20 +270,20 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         case let .heading(title, canAdd):
             return HeadingCell(title: title, onAdd: canAdd ? { [weak self] in self?.onAdd?("") } : nil)
         case .empty:
-            return EmptyCell(text: "아직 저장한 서버가 없습니다. 「서버 추가」로 넣거나 위에 주소를 적어 연결해 주세요.")
+            return EmptyCell(text: Strings.emptyList) // Bareum
         case let .server(server):
             return ServerCell(
                 symbol: server.kind == .mac ? "desktopcomputer" : "pc", name: server.name,
                 detail: HostAddress.displayText(server.address), pinned: server.pinned, kind: server.kind.label,
                 status: probeStatuses[server.address], // Bareum
-                second: "고치기", onConnect: { [weak self] in self?.connect(row) },
+                second: Strings.edit, onConnect: { [weak self] in self?.connect(row) }, // Bareum
                 onSecond: { [weak self] in self?.onEdit?(server) },
                 menu: { [weak self] in self?.menuItems(for: row) ?? [] })
         case let .recent(address):
             return ServerCell(
-                symbol: "clock", name: HostAddress.displayText(address), detail: nil, pinned: false, kind: "최근 접속",
+                symbol: "clock", name: HostAddress.displayText(address), detail: nil, pinned: false, kind: Strings.recent, // Bareum
                 status: probeStatuses[address], // Bareum
-                second: "추가", onConnect: { [weak self] in self?.connect(row) },
+                second: Strings.add, onConnect: { [weak self] in self?.connect(row) }, // Bareum
                 onSecond: { [weak self] in self?.onAdd?(address) },
                 menu: { [weak self] in self?.menuItems(for: row) ?? [] })
         }
@@ -362,7 +362,7 @@ private final class HeadingCell: NSTableCellView {
         label.font = .preferredFont(forTextStyle: .headline)
         label.textColor = .secondaryLabelColor
         var views: [NSView] = [label, spacer()]
-        if let onAdd { views.append(ActionButton("서버 추가…", run: onAdd)) }
+        if let onAdd { views.append(ActionButton(Strings.addServerMenu, run: onAdd)) } // Bareum
         pin(NSStackView(views: views), in: self)
     }
 
@@ -402,7 +402,7 @@ private final class ServerCell: NSTableCellView {
         let titleRow = NSStackView(views: [title])
         titleRow.spacing = 5
         if pinned {
-            let star = NSImageView(image: NSImage(systemSymbolName: "star.fill", accessibilityDescription: "고정됨") ?? NSImage())
+            let star = NSImageView(image: NSImage(systemSymbolName: "star.fill", accessibilityDescription: Strings.pinned) ?? NSImage()) // Bareum
             star.symbolConfiguration = .init(pointSize: 10, weight: .regular)
             star.contentTintColor = .systemYellow
             titleRow.addArrangedSubview(star)
@@ -422,21 +422,21 @@ private final class ServerCell: NSTableCellView {
             texts.addArrangedSubview(label)
         }
 
-        let more = ActionButton("", accessibility: "\(name) 더 보기") {}
-        more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "더 보기")
+        let more = ActionButton("", accessibility: Strings.moreFor(name)) {} // Bareum
+        more.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: Strings.more) // Bareum
         more.imagePosition = .imageOnly
         more.target = self
         more.action = #selector(showMenu(_:))
         let row = NSStackView(views: [
             icon, texts, spacer(),
-            ActionButton("연결", accessibility: "\(name)에 연결", run: onConnect),
-            ActionButton(second, accessibility: "\(name) \(second)", run: onSecond),
+            ActionButton(Strings.connect, accessibility: Strings.connectTo(name), run: onConnect), // Bareum
+            ActionButton(second, accessibility: Strings.serverAction(name, second), run: onSecond), // Bareum
             more,
         ])
         row.spacing = 8
         row.setCustomSpacing(12, after: icon)
         pin(row, in: self)
-        setAccessibilityLabel([name, detail, kind, pinned ? "고정됨" : nil].compactMap { $0 }.joined(separator: ", "))
+        setAccessibilityLabel([name, detail, kind, pinned ? Strings.pinned : nil].compactMap { $0 }.joined(separator: ", ")) // Bareum
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) 는 쓰지 않는다") }

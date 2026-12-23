@@ -199,7 +199,7 @@ final class ConnectionTests: XCTestCase {
         wait("로그인 양식") { self.viewer.current?.loginShowing == true }
         let session = try XCTUnwrap(viewer.current)
         let page = session.webView
-        let title = "「\(name)」의 접속 코드를 넣어 주세요"
+        let title = Strings.loginHelp(serverName: name)["title"]
         XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String, title)
         XCTAssertEqual(js("$('bareum-login-help')?.querySelector('b') === null", in: page) as? Bool, true)
         XCTAssertEqual(js("$('authToken').getAttribute('aria-describedby')", in: page) as? String, "bareum-login-help")
@@ -219,7 +219,7 @@ final class ConnectionTests: XCTestCase {
         try viewer.store.save(server)
         XCTAssertTrue(viewer.window.title.hasPrefix(server.name))
         XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String,
-                       "「새 이름」의 접속 코드를 넣어 주세요")
+                       Strings.loginHelp(serverName: server.name)["title"])
         XCTAssertEqual(js("document.querySelectorAll('#bareum-login-help').length", in: page) as? Int, 1)
 
         _ = js("$('authToken').remove(); $('bareum-login-help')?.remove(); $('authForm').hidden = true; true", in: page)
@@ -228,6 +228,26 @@ final class ConnectionTests: XCTestCase {
         wait("입력칸이 없어도 로그인 상태를 알림") { self.viewer.current?.loginShowing == true }
         XCTAssertEqual(js("$('bareum-login-help') === null", in: page) as? Bool, true)
         XCTAssertFalse(capture.armed)
+    }
+
+    func testLoginEditButtonOpensSavedServersEditorThroughIsolatedBridge() throws {
+        let saved = Server(name: "편집 시험", address: host.origin.absoluteString)
+        try viewer.store.save(saved)
+        viewer.connect(server: saved)
+        wait("로그인 안내") { self.viewer.current?.loginShowing == true }
+        let page = try XCTUnwrap(viewer.current?.webView)
+        XCTAssertEqual(js("$('bareum-login-help')?.querySelector('button')?.textContent", in: page) as? String,
+                       Strings.editServer)
+        XCTAssertEqual(js("typeof window.webkit?.messageHandlers?.trvEditServer", in: page) as? String, "undefined")
+        let sent = expectation(description: "격리된 웹 화면에서 수정 요청")
+        page.callAsyncJavaScript("window.webkit.messageHandlers.trvEditServer.postMessage({});",
+                                 arguments: [:], in: nil, in: .defaultClient) { result in
+            if case let .failure(error) = result { XCTFail(error.localizedDescription) }
+            sent.fulfill()
+        }
+        wait(for: [sent], timeout: 3)
+        wait("서버 수정 창") { self.viewer.window.attachedSheet != nil }
+        if let sheet = viewer.window.attachedSheet { viewer.window.endSheet(sheet, returnCode: .cancel) }
     }
 
     func testPastingAddressAfterWrongCodeReplacesWholeFieldWithoutLoggingIt() throws {
@@ -250,7 +270,7 @@ final class ConnectionTests: XCTestCase {
         """, in: page) }
         XCTAssertEqual(paste("http://other.example:7444/T/" + FakeHost.code) as? String, "true 0 wrong")
         XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent", in: page) as? String,
-                       "지금 연결한 주소와 달라서 넣지 않았습니다. 접속 코드만 넣어 주세요.")
+                       Strings.loginHelp(serverName: "Mac")["differentAddress"])
         XCTAssertEqual(paste(host.origin.absoluteString + "T/" + FakeHost.code) as? String, "true 1 " + FakeHost.code)
         XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent", in: page) as? String, "")
         _ = js("$('authForm').requestSubmit(); true", in: page)
@@ -365,7 +385,7 @@ final class ConnectionTests: XCTestCase {
         viewer = makeViewer(isThisMac: { $0 == "127.0.0.1" })
         viewer.connect(text: host.origin.absoluteString)
         wait("거절") { self.viewer.current == nil }
-        XCTAssertTrue(viewer.list.message?.contains("이 Mac 자신의 주소") == true)
+        XCTAssertEqual(viewer.list.message, "\(host.origin.host!): \(Strings.selfConnection)")
         wait("떠남") { self.viewer.leaving.isEmpty }
         XCTAssertTrue(host.requests.isEmpty, "거절하기 전에 이미 붙었다")
     }
@@ -465,7 +485,7 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(capture.armed)
         XCTAssertFalse(capture.tapInstalled)
         XCTAssertEqual(shortcutRestores, prior + 1)
-        XCTAssertTrue(viewer.window.subtitle.contains("손쉬운 사용 권한"))
+        XCTAssertEqual(viewer.window.subtitle, Strings.needsAccessibility)
         XCTAssertEqual(js("keys", in: webView) as? [String], ["+KeyA", "-KeyA"])
         XCTAssertFalse(capture.installTapIfPossible(prompt: false))
 
@@ -477,7 +497,7 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(capture.armed)
         XCTAssertFalse(capture.tapInstalled)
         XCTAssertEqual(shortcutRestores, prior + 2)
-        XCTAssertTrue(viewer.window.subtitle.contains("가로채기를 복구"))
+        XCTAssertEqual(viewer.window.subtitle, Strings.tapUnavailable)
         XCTAssertFalse(capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: [], viaApp: true))
 
         eventTapEnabled = true
@@ -496,7 +516,7 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(viewer.list.isHidden)
         XCTAssertFalse(viewer.screenVisible)
         XCTAssertFalse(capture.armed)
-        XCTAssertTrue(viewer.list.message?.contains("프로세스가 꺼져") == true)
+        XCTAssertEqual(viewer.list.message, "\(host.origin.host!): \(Strings.contentClosed)")
         wait("떠남") { self.viewer.leaving.isEmpty }
         XCTAssertNil(viewer.current)
         XCTAssertEqual(host.requests.filter { $0.path == "/" }.count, 1)

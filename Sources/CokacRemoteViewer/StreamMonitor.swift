@@ -366,7 +366,7 @@ enum StreamMonitor {
             help = document.createElement('p');
             help.id = 'bareum-connection-help';
             help.style.cssText = 'max-width:260px;color:inherit;word-break:keep-all;margin:0;font-size:13px;line-height:1.5';
-            help.textContent = '연결이 시작되지 않았습니다. 로컬 네트워크 허용 창이 떴다면 허용해 주세요. 그런 다음 새로고침을 눌러 주세요. (시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크)';
+            help.textContent = \#(Strings.javascriptLiteral(Strings.streamHelp));
             card.append(help);
           }
         }

@@ -1,0 +1,206 @@
+import Foundation
+
+/// 앱이 그리는 화면의 한국어·영어 문구를 모은다.
+enum Strings {
+    static let korean = usesKorean(Locale.preferredLanguages)
+
+    static func usesKorean(_ languages: [String]) -> Bool {
+        for language in languages {
+            switch language.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first {
+            case "ko": return true
+            case "en": return false
+            default: continue
+            }
+        }
+        return false
+    }
+
+    private static func text(_ ko: String, _ en: String, korean: Bool = korean) -> String {
+        korean ? ko : en
+    }
+
+    static let lockFailure = text("앱의 단일 실행 잠금을 열지 못했습니다.\n", "Could not acquire the single-instance lock.\n")
+    static let cannotSave = text("서버 목록을 저장하지 못했습니다. 디스크 여유 공간과 폴더 권한을 확인해 주세요.", "Could not save the server list. Check available disk space and folder permissions.")
+    static let accessibilityRequired = text("손쉬운 사용 권한이 필요합니다", "Accessibility permission is required")
+    static let openSettings = text("시스템 설정 열기", "Open System Settings")
+    static let cancel = text("취소", "Cancel")
+    static let allowAccessibility = text("손쉬운 사용 권한 허용…", "Allow Accessibility…")
+    static let connect = text("연결", "Connect")
+    static let disconnect = text("연결 끊기", "Disconnect")
+    static let showServers = text("서버 목록 보기", "Show Server List")
+    static let addCurrent = text("이 서버를 목록에 추가…", "Add This Server…")
+    static let reload = text("새로고침", "Reload")
+    static let addServerMenu = text("서버 추가…", "Add Server…")
+    static let editSelected = text("고른 서버 수정…", "Edit Selected Server…")
+    static let pin = text("맨 위에 고정", "Pin to Top")
+    static let unpin = text("고정 해제", "Unpin")
+    static let deleteSelected = text("고른 서버 지우기…", "Remove Selected Server…")
+    static let editMenu = text("편집", "Edit")
+    static let undo = text("실행 취소", "Undo")
+    static let redo = text("실행 복귀", "Redo")
+    static let cut = text("오려두기", "Cut")
+    static let copy = text("복사하기", "Copy")
+    static let paste = text("붙여넣기", "Paste")
+    static let selectAll = text("모두 선택", "Select All")
+    static let view = text("보기", "View")
+    static let refreshVideo = text("영상 다시 표시", "Show Video Again")
+    static let fullScreen = text("전체 화면", "Full Screen")
+    static let window = text("윈도우", "Window")
+    static let minimize = text("최소화", "Minimize")
+    static let nameHint = text("비워 두면 주소를 이름으로 씁니다", "Leave blank to use the address as the name")
+    static let addressHint = text("remote.example 또는 100.x.y.z:7443", "remote.example or 100.x.y.z:7443")
+    static let name = text("이름", "Name")
+    static let address = text("주소", "Address")
+    static let kind = text("종류", "Type")
+    static let languageKey = text("한/영 전환으로 보낼 키", "Key to Send When Switching Input Sources")
+    static let addServer = text("서버 추가", "Add Server")
+    static let editServer = text("서버 수정", "Edit Server")
+    static let languageHelp = text("한/영 키(Caps Lock)를 누르면 그 컴퓨터에 이 키를 보냅니다. 그 컴퓨터의 입력 소스 전환 단축키와 같아야 합니다.", "Caps Lock sends the selected key to the remote computer. Match it to the input source shortcut on that computer.")
+    static let languageSwitch = text("한/영 전환", "Switch Input Source")
+    static let save = text("저장", "Save")
+    static let online = text("켜짐", "Online")
+    static let onlineHelp = text("서버가 응답했습니다.", "The server responded.")
+    static let offline = text("꺼짐", "Offline")
+    static let offlineHelp = text("서버가 연결을 받지 않거나 응답하지 않았습니다.", "The server refused the connection or did not respond.")
+    static let unknown = text("확인 못 함", "Unknown")
+    static let invalidProbeAddress = text("서버 주소를 읽지 못했습니다.", "The server address could not be read.")
+    static let badAddress = text("주소를 알아보지 못했습니다. remote.example 이나 100.x.y.z:7443 처럼 적어 주세요.", "Check the address. Use a name such as remote.example or an address such as 100.x.y.z:7443.")
+    static let timedOut = text("응답이 없습니다. 그 컴퓨터가 켜져 있는지, Tailscale 이 연결되어 있는지 확인해 주세요.", "No response. Check that the computer is on and Tailscale is connected.")
+    static let hostNotFound = text("그 이름의 컴퓨터를 찾지 못했습니다. 주소와 Tailscale 연결을 확인해 주세요.", "Could not find a computer with that name. Check the address and Tailscale connection.")
+    static let hostNotListening = text("컴퓨터에는 닿았지만 TailRemote 가 받지 않습니다. 실행 중인지, 포트가 맞는지 확인해 주세요.", "The computer was reached, but TailRemote refused the connection. Check that it is running and that the port is correct.")
+    static let noNetwork = text("이 Mac 이 네트워크에 연결되어 있지 않습니다.", "This Mac is offline.")
+    static let networkLost = text("연결이 도중에 끊어졌습니다.", "The network connection was lost.")
+    static let tlsFailed = text("보안 연결(https)을 맺지 못했습니다. Direct 주소라면 http:// 를 붙이거나 포트 7444 로 적어 주세요.", "Could not establish an HTTPS connection. For a Direct address, use http:// or port 7444.")
+    static let ok = text("확인", "OK")
+    static let connectAddress = text("연결할 주소", "Address to Connect To")
+    static let connectEntered = text("적은 주소에 연결", "Connect to Entered Address")
+    static let servers = text("서버 목록", "Server List")
+    static let listHelp = text("화살표로 고르고 Return 으로 연결합니다. Delete 로 지웁니다.", "Use the arrow keys to select, Return to connect, and Delete to remove.")
+    static let savedServers = text("내 서버", "My Servers")
+    static let recent = text("최근 접속", "Recent")
+    static let close = text("닫기", "Close")
+    static let retry = text("다시 시도", "Retry")
+    static let backToScreen = text("화면으로 돌아가기", "Return to Screen")
+    static let editActionMenu = text("수정…", "Edit…")
+    static let removeMenu = text("지우기…", "Remove…")
+    static let addToSaved = text("내 서버에 추가…", "Add to My Servers…")
+    static let removeRecent = text("최근 접속에서 지우기", "Remove from Recent")
+    static let emptyList = text("아직 저장한 서버가 없습니다. 「서버 추가」로 넣거나 위에 주소를 적어 연결해 주세요.", "No saved servers. Add a server or enter an address above to connect.")
+    static let edit = text("수정", "Edit")
+    static let add = text("추가", "Add")
+    static let pinned = text("고정됨", "Pinned")
+    static let more = text("더 보기", "More")
+    static let switchServer = text("서버 바꾸기", "Switch Server")
+    static let switchServerHelp = text("다른 서버로 바꿉니다", "Switch to another server")
+    static let disconnectHelp = text("연결을 끊고 서버 목록으로 돌아갑니다", "Disconnect and return to the server list")
+    static let server = text("서버", "Server")
+    static let reloadHelp = text("이 서버에 새로 연결합니다", "Reconnect to this server")
+    static let lang1 = text("한/영 키 (Lang1)", "Korean/English Key (Lang1)")
+    static let rawCapsLock = text("Caps Lock 신호 그대로", "Send Raw Caps Lock")
+    static let needsAccessibility = text("⚠︎ 손쉬운 사용 권한이 필요합니다", "⚠︎ Accessibility permission is required")
+    static let tapUnavailable = text("⚠︎ 이 Mac에 키를 보냅니다. 키보드 가로채기를 복구하는 중입니다", "⚠︎ Keys go to this Mac while keyboard capture is being restored")
+    static let anotherApp = text("다른 앱", "Another app")
+    static let connecting = text("연결하는 중…", "Connecting…")
+    static let selfConnection = text("이 Mac 자신의 주소입니다. 자기 화면에 연결하면 누른 키가 끝없이 되돌아와서 연결하지 않습니다.", "This address points to this Mac. A connection would send each keystroke back in a loop.")
+    static let contentClosed = text("원격 화면을 그리는 프로세스가 꺼져 연결을 끊었습니다.", "The process displaying the remote screen stopped, so the connection was closed.")
+    static let contentClosedAgain = text("화면을 그리는 프로세스가 연달아 꺼졌습니다.", "The process displaying the screen stopped again.")
+    static let remove = text("지우기", "Remove")
+    static let upstreamCredit = text("CokacRemote Viewer 1.0.10 기반", "Based on CokacRemote Viewer 1.0.10")
+    static let streamHelp = text("연결이 시작되지 않았습니다. 로컬 네트워크 허용 창이 떴다면 허용해 주세요. 그런 다음 새로고침을 눌러 주세요. (시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크)", "The connection did not start. If you see a Local Network prompt, allow access and then select Reload. (System Settings → Privacy & Security → Local Network)")
+
+    static func duplicate(_ name: String) -> String {
+        text("같은 주소가 이미 「\(name)」(으)로 목록에 있습니다.", "This address is already saved as “\(name)”.")
+    }
+
+    static func accessibilityHelp(_ name: String) -> String {
+        text("누른 키를 모두 원격 컴퓨터로 보내려면 이 권한이 있어야 합니다.\n\n시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 「\(name)」을(를) 켜 주세요. 켜면 저절로 이어서 연결합니다.", "Accessibility lets the viewer send all keystrokes to the remote computer.\n\nIn System Settings → Privacy & Security → Accessibility, enable “\(name)”. The connection will then resume.")
+    }
+
+    static func about(_ name: String) -> String {
+        text("\(name) 정보", "About \(name)")
+    }
+
+    static func returnToMac(_ chord: String) -> String {
+        text("Mac으로 돌아가기: \(chord)", "Return to Mac: \(chord)")
+    }
+
+    static func hide(_ name: String) -> String {
+        text("\(name) 가리기", "Hide \(name)")
+    }
+
+    static func quit(_ name: String) -> String {
+        text("\(name) 종료", "Quit \(name)")
+    }
+
+    static func probeHTTP(_ code: Int) -> String {
+        text("상태 요청에 HTTP \(code) 응답이 왔습니다.", "The status request returned HTTP \(code).")
+    }
+
+    static func pageError(_ code: Int) -> String {
+        text("페이지를 열지 못했습니다(오류 \(code)).", "Could not open the page (error \(code)).")
+    }
+
+    static func connectionError(_ code: Int) -> String {
+        text("연결하지 못했습니다(오류 \(code)).", "Could not connect (error \(code)).")
+    }
+
+    static func connectedTo(_ name: String) -> String {
+        text("「\(name)」에 연결되어 있습니다.", "Connected to “\(name)”.")
+    }
+
+    static func moreFor(_ name: String) -> String {
+        text("\(name) 더 보기", "More for \(name)")
+    }
+
+    static func connectTo(_ name: String) -> String {
+        text("\(name)에 연결", "Connect to \(name)")
+    }
+
+    static func serverAction(_ name: String, _ action: String) -> String {
+        text("\(name) \(action)", "\(action) \(name)")
+    }
+
+    static func listReadFailure(_ name: String) -> String {
+        text("서버 목록 파일을 읽지 못해 「\(name)」(으)로 옮겨 두고 빈 목록으로 시작합니다.", "The server list could not be read. It was moved to “\(name)” and an empty list was opened.")
+    }
+
+    static func secureInput(_ holder: String) -> String {
+        text("⚠︎ \(holder)이(가) 보안 입력을 켜 두어 이 Mac의 전역 단축키가 먼저 동작할 수 있습니다", "⚠︎ Secure input is active in \(holder). Shortcuts may act on this Mac first.")
+    }
+
+    static func confirmRemove(_ name: String) -> String {
+        text("「\(name)」을(를) 목록에서 지울까요?", "Remove “\(name)” from the list?")
+    }
+
+    static func removeHelp(_ address: String) -> String {
+        text("\(address)\n목록에서만 지웁니다. 그 컴퓨터에는 아무 일도 일어나지 않습니다.", "\(address)\nThis removes the saved entry. The remote computer is unaffected.")
+    }
+
+    static func connectingTo(_ name: String) -> String {
+        text("\(name)에 연결하는 중입니다", "Connecting to \(name)")
+    }
+
+    static func loginHelp(serverName: String, korean: Bool = korean) -> [String: String] {
+        [
+            "title": text("「\(serverName)」의 접속 코드를 넣어 주세요", "Enter the access code for “\(serverName)”", korean: korean),
+            "detail": text(
+                "조작할 컴퓨터에서 링크를 복사한 뒤, 이 앱의 서버 수정 → 액세스 키 칸에 붙여 주세요. 여기에는 주소 끝 /t/ 뒤의 6자를 넣어도 됩니다.",
+                "Copy the link on the computer you want to control, then paste it into Edit Server → Access Key. You can also enter the six characters after /t/ here.",
+                korean: korean),
+            "edit": text("서버 수정", "Edit Server", korean: korean),
+            "differentAddress": text(
+                "지금 연결한 주소와 달라서 넣지 않았습니다. 접속 코드만 넣어 주세요.",
+                "This link points to a different server. Enter just the access code.",
+                korean: korean),
+            "noCode": text(
+                "주소에서 접속 코드를 하나로 확인할 수 없어 넣지 않았습니다. 접속 코드만 넣어 주세요.",
+                "The link did not contain a single access code. Enter just the access code.",
+                korean: korean),
+        ]
+    }
+
+    static func javascriptLiteral(_ text: String) -> String {
+        guard let data = try? JSONEncoder().encode(text) else { return "\"\"" }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../Sources/CokacRemoteViewer/PageBridge.swift', import.meta.url), 'utf8');
-const script = name => source.split(`static let ${name} = #"""`)[1].split('"""#')[0];
+const source = readFileSync(new URL('../Sources/CokacRemoteViewer/LoginHelp.swift', import.meta.url), 'utf8');
+const script = () => source.split('#"""')[1].split('"""#')[0];
 const examples = JSON.parse(readFileSync(new URL('./ViewerHelpAddresses.json', import.meta.url), 'utf8'));
 
 // 두 호스트의 공개 소스에 있는 입력칸 속성. 양식과 입력칸의 id 는 둘이 같다.
@@ -25,6 +25,7 @@ function login(attributes, origin = 'http://192.0.2.7:7444/') {
     querySelector: () => form.help,
     prepend: el => { form.help = el; }
   };
+  let editsRequested = 0;
   const document = {
     getElementById: id => ({authForm: form, authToken: field})[id],
     createElement: () => {
@@ -32,14 +33,18 @@ function login(attributes, origin = 'http://192.0.2.7:7444/') {
       return {
         style: {}, children, textContent: '',
         setAttribute() {},
+        addEventListener(name, cb) { this[name] = cb; },
         append: child => children.push(child),
         get firstElementChild() { return children[0]; },
         get lastElementChild() { return children.at(-1); }
       };
     }
   };
-  const install = vm.runInNewContext(`serverName => { ${script('loginHelpScript')} }`,
-    {document, Event, URL, location: new URL(origin)});
+  const run = vm.runInNewContext(`copy => { ${script()} }`,
+    {document, Event, URL, location: new URL(origin),
+     window: {webkit: {messageHandlers: {trvEditServer: {postMessage: () => editsRequested++}}}}});
+  const install = name => run({title: `「${name}」의 접속 코드를 넣어 주세요`, detail: '서버 수정 안내',
+                               edit: '서버 수정', differentAddress, noCode});
   let edits = 0;
   field.addEventListener('input', () => edits++);
   function paste(text) {
@@ -50,7 +55,7 @@ function login(attributes, origin = 'http://192.0.2.7:7444/') {
     field.dispatchEvent(event);
     return {prevented: event.defaultPrevented, value: field.value, edits, message: form.help?.lastElementChild.textContent};
   }
-  return {install, paste, form, values};
+  return {install, paste, form, values, editsRequested: () => editsRequested};
 }
 
 test('a code field gets one hint that follows the server name', () => {
@@ -59,6 +64,13 @@ test('a code field gets one hint that follows the server name', () => {
   page.install('바꾼 이름');
   assert.equal(page.form.help.firstElementChild.textContent, '「바꾼 이름」의 접속 코드를 넣어 주세요');
   assert.equal(page.values['aria-describedby'], 'host-description bareum-login-help');
+  const button = page.form.help.children[2];
+  assert.equal(button.type, 'button');
+  assert.equal(button.textContent, '서버 수정');
+  button.click({isTrusted: false});
+  assert.equal(page.editsRequested(), 0);
+  button.click({isTrusted: true});
+  assert.equal(page.editsRequested(), 1);
 });
 
 test('a password field or an unknown field gets no hint and keeps every paste as it is', () => {

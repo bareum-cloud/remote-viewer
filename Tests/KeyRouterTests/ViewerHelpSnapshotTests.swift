@@ -31,7 +31,7 @@ final class ViewerHelpSnapshotTests: XCTestCase {
             return getComputedStyle(form).display === 'flex' &&
               matchMedia('(prefers-color-scheme: dark)').matches === dark;
             """, ["dark": name == "dark"]) as? Bool, true)
-            _ = try page.script(PageBridge.loginHelpScript, ["serverName": "작업실 Mac"])
+            _ = try page.script(LoginHelp.script, ["copy": Strings.loginHelp(serverName: "작업실 Mac")])
             XCTAssertEqual(try page.script("return !!document.getElementById('bareum-login-help');") as? Bool, true)
             try page.snapshot(to: destination.appendingPathComponent("login-\(name).png"))
         }

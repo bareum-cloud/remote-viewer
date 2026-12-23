@@ -11,8 +11,8 @@ enum LanguageKey: String, Codable, CaseIterable {
         case .auto: return "Caps Lock" // Bareum
         case .controlOptionSpace: return "Control + Option + Space"
         case .controlSpace: return "Control + Space"
-        case .lang1: return "한/영 키 (Lang1)"
-        case .capsLock: return "Caps Lock 신호 그대로" // Bareum
+        case .lang1: return Strings.lang1 // Bareum
+        case .capsLock: return Strings.rawCapsLock // Bareum
         }
     }
 

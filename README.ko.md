@@ -1,4 +1,4 @@
-# Bareum Remote
+# Bareum Remote Viewer
 
 [English](README.md)
 
@@ -23,7 +23,10 @@ cd remote-viewer
 ./build.sh
 ```
 
-`build/Bareum Remote.app` 이 만들어집니다. 응용 프로그램 폴더로 옮겨 여세요.
+`build/Bareum Remote Viewer.app`이 만들어집니다. 업그레이드할 때는 앞 앱을 종료하고
+`Bareum Remote.app`을 응용 프로그램 폴더 밖으로 옮긴 뒤 새 앱을 넣으세요. 1.1.0으로 돌아가려면
+새 앱을 종료하고 앞 앱을 열기 전에 `servers.before-1.2-*.json` 사본을 `servers.json`으로 복원하세요.
+앱은 Mac의 언어 설정에 따라 한국어 또는 영어로 표시됩니다.
 
 임시 서명으로 만들기 때문에 macOS 는 새로 빌드한 앱을 다른 앱으로 봅니다. 다시 빌드한 뒤에는 손쉬운 사용 권한을
 껐다가 다시 켜 주세요. 가지고 있는 인증서로 서명하면 그럴 필요가 없습니다: `./build.sh "인증서 이름"`
@@ -34,7 +37,7 @@ cd remote-viewer
    또는 [CokacRemote 설치 안내](https://github.com/kstost/cokactail#download)를 따르고, 호스트 앱을 열어 창에 보이는 주소를
    복사합니다. Tailscale 주소를 쓰려면 두 컴퓨터가 같은 Tailscale 네트워크에 연결되어 있어야 하며, 그 네트워크의
    [HTTPS 인증서를 켜야 합니다](https://tailscale.com/docs/how-to/set-up-https-certificates). CokacRemote 는 Tailscale 주소만 씁니다.
-2. Bareum Remote 위쪽 칸에 **그 주소를 적고 「연결」을 누릅니다.** 주소에 접속 코드가 들어 있으면(`/t/코드` 또는 `?token=`) 앱이 코드를
+2. Bareum Remote Viewer 위쪽 칸에 **그 주소를 적고 「연결」을 누릅니다.** 주소에 접속 코드가 들어 있으면(`/t/코드` 또는 `?token=`) 앱이 코드를
    대신 넣습니다. 목록에 저장하려면 「서버 추가…」로 넣은 뒤 두 번 누릅니다. 목록에는 **코드를 뺀 주소만** 저장하므로
    로그인 화면이 물을 때 코드를 직접 넣어야 합니다. 보통 처음 한 번만 넣으면 됩니다.
 3. 앱이 물으면 **손쉬운 사용 권한을 켭니다.** 켜면 저절로 이어서 연결합니다.
@@ -73,9 +76,14 @@ VPN 안에서만 쓰세요.
 - 연결 화면에 **「연결이 시작되지 않았습니다」**가 나오면 로컬 네트워크 허용 창에서 허용하거나
   **시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크**에서 권한을 확인하세요. 그런 다음 도구 막대의 **「새로고침」**을 누르세요.
 - 연결된 뒤 영상이 멈추면 **「보기 → 영상 다시 표시」**를 누르세요.
-- **Caps Lock** 은 원격 컴퓨터의 한/영을 바꿉니다. 보낼 키는 서버마다 고르며, 그 컴퓨터의 입력 소스 전환 단축키와 같아야 합니다.
+- **Caps Lock** 은 원격 컴퓨터의 한/영을 바꿉니다. 보낼 키는 서버마다 고릅니다. Mac 기본값인 **Caps Lock**은 호스트의 지원 표시가 없으면
+  Control + Option + Space를 보냅니다. **Caps Lock 신호 그대로**는 사용자가 고른 기존 동작을 유지합니다.
+  Windows 기본값은 한/영 키(Lang1)입니다.
 
-서버 목록에서는 `↑` `↓` 로 고르고, `Return` 으로 연결하고, `Delete` 로 지웁니다. `⌘N` 은 추가, `⌘E` 는 고치기, `⌘P` 는 고정입니다.
+서버 목록에서는 `↑` `↓` 로 고르고, `Return` 으로 연결하고, `Delete` 로 지웁니다. `⌘N` 은 추가, `⌘E` 는 수정, `⌘P` 는 고정입니다.
+
+앱이 앞에 있고 서버 목록이 보이면 등록한 주소와 최근 주소의 `/api/status`를 15초마다 조회합니다.
+쿠키를 보내지 않으며, 사용자가 평문 HTTP로 적은 주소도 조회합니다.
 
 ## 권한
 
@@ -128,13 +136,13 @@ VPN 안에서만 쓰세요.
 ]}
 ```
 
-`kind` 는 `mac` · `windows`, `languageKey` 는 `control-option-space` · `control-space` · `lang1` · `caps-lock` 입니다.
+`kind` 는 `mac` · `windows`, `languageKey` 는 `auto` · `control-option-space` · `control-space` · `lang1` · `caps-lock` 입니다.
 
 ## 원본과 고친 것
 
 원본은 Seungtae Kim([kstost](https://github.com/kstost)) 님의
 [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)이고, 커밋
-[`23a69c8`](https://github.com/kstost/cokactail-viewer/commit/23a69c8)(버전 1.0.9)에서 이어받았습니다. 원본의 커밋
+[`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be)(버전 1.0.10)에서 이어받았습니다. 원본의 커밋
 이력을 이 저장소에 그대로 두었습니다. 원저작자가 이 수정본을 보증하거나 지원하지 않습니다.
 
 바름클라우드(Bareum Cloud)가 **2026년 12월 23일**에 고쳤습니다.
@@ -153,7 +161,7 @@ VPN 안에서만 쓰세요.
 
 ## 이름
 
-Bareum Remote 는 독립된 프로젝트입니다. **TailRemote · CokacRemote · Tailscale 과 관계가 없으며, 그쪽의 보증이나
+Bareum Remote Viewer 는 독립된 프로젝트입니다. **TailRemote · CokacRemote · Tailscale 과 관계가 없으며, 그쪽의 보증이나
 지원을 받지 않습니다.** 이 이름들은 각 소유자의 것이고, 무엇과 함께 쓸 수 있는지 설명하려고만 적었습니다. 자세한
 내용은 [TRADEMARKS.md](TRADEMARKS.md)에 있습니다.
 
