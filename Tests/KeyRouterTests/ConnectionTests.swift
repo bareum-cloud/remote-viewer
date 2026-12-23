@@ -40,9 +40,9 @@ final class ConnectionTests: XCTestCase {
         viewer = nil
     }
 
-    private func makeViewer(isThisMac: @escaping (String) -> Bool = { _ in false },
+    private func makeViewer(codes: AccessCodeStore = MemoryAccessCodes(), isThisMac: @escaping (String) -> Bool = { _ in false },
                             requestLocalNetwork: @escaping () -> Void = {}) -> ViewerController {
-        let made = ViewerController(store: ServerStore(file: folder.appendingPathComponent("servers.json")), capture: capture,
+        let made = ViewerController(codes: codes, store: ServerStore(file: folder.appendingPathComponent("servers.json")), capture: capture,
                                     dataStore: .nonPersistent(), clipboard: clipboard, isThisMac: isThisMac,
                                     requestLocalNetwork: requestLocalNetwork)
         capture.onForward = { [weak made] script, release in made?.forward(script, release: release) }
@@ -734,10 +734,11 @@ extension ConnectionTests {
         try viewer.applyEdit(old: saved, next: saved, change: .clear)
         XCTAssertNil(viewer.current)
         wait("쿠키 삭제") { !self.viewer.cleaningAccess }
-        // 웹 화면을 떠나도 keepalive 요청은 별도로 전송된다. 수신과 쿠키 삭제를 각각 확인한다.
-        wait("세션 삭제 수신") { other.requests.contains { $0.method == "DELETE" } }
+        XCTAssertNil(viewer.list.message)
         let deletes = other.requests.filter { $0.method == "DELETE" }
-        XCTAssertEqual(deletes.count, 1)
+        XCTAssertEqual(deletes.map(\.path), ["/api/sessions/s2"])
+        XCTAssertEqual(deletes.first?.origin, String(other.origin.absoluteString.dropLast()))
+        XCTAssertFalse(deletes.first?.cookie.contains("fake=") == true)
         XCTAssertTrue(deletes.first?.cookie.contains("tr_direct=") == true)
         var names: [String]?
         jar.getAllCookies { names = $0.map(\.name) }
@@ -800,5 +801,149 @@ extension ConnectionTests {
         XCTAssertTrue(try viewer.codes.get(saved)?.rejected == false)
         XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.count, 2)
         XCTAssertFalse(try String(contentsOf: viewer.store.file).contains(FakeHost.code))
+    }
+}
+
+extension ConnectionTests {
+    private func cookieNames(_ host: String = "127.0.0.1") -> Set<String> {
+        var result: Set<String>?
+        viewer.dataStore.httpCookieStore.getAllCookies { cookies in
+            result = Set(cookies.filter { $0.domain == host }.map(\.name))
+        }
+        wait("쿠키 확인") { result != nil }
+        return result ?? []
+    }
+
+    private func addCookie(_ name: String, host: String = "127.0.0.1") throws {
+        var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .domain: host, .path: "/", .value: "sample"]
+        if name.hasPrefix("__Host-") { properties[.secure] = "TRUE" }
+        let cookie = try XCTUnwrap(HTTPCookie(properties: properties))
+        var done = false
+        viewer.dataStore.httpCookieStore.setCookie(cookie) { done = true }
+        wait("쿠키 저장") { done }
+    }
+
+    private func beginLogout(_ reply: FakeHost.DeleteReply) throws {
+        host.stop()
+        // 페이지가 삭제를 전혀 요청하지 않아도 앱만으로 정리가 끝나야 한다.
+        host = try FakeHost(deleteReply: reply, deletesOnExit: false)
+        let server = try register()
+        connectWithCode()
+        try addCookie("bareum-remote-lan")
+        XCTAssertTrue(cookieNames().contains("bareum-remote-lan"))
+        try viewer.applyEdit(old: server, next: nil, change: .clear)
+        wait("앱의 세션 삭제") { !self.deleted.isEmpty }
+        let request = try XCTUnwrap(host.requests.first { $0.method == "DELETE" })
+        XCTAssertTrue(request.cookie.contains("bareum-remote-lan="))
+        XCTAssertFalse(request.cookie.contains("__Host-bareum-remote="))
+    }
+
+    private func checkLogout(warning: Bool) {
+        wait("로그아웃 완료") { !self.viewer.cleaningAccess }
+        XCTAssertEqual(cookieNames(), ["fake"])
+        XCTAssertEqual(viewer.list.message, warning ? Strings.logoutUnconfirmed : nil)
+        XCTAssertEqual(deleted, ["/api/sessions/s2"])
+    }
+
+    func testImmediateLogout() throws {
+        try beginLogout(.ok)
+        checkLogout(warning: false)
+    }
+
+    func testDelayedLogoutKeepsCookiesUntilResponseAndBlocksQuit() throws {
+        try addCookie("__Host-bareum-remote")
+        try addCookie("tr_direct", host: "127.0.0.10")
+        XCTAssertTrue(cookieNames().contains("__Host-bareum-remote"))
+        try beginLogout(.hold)
+        var quit = false
+        viewer.leaveForQuit { quit = true }
+        XCTAssertTrue(viewer.cleaningAccess)
+        XCTAssertEqual(cookieNames(), ["fake", "bareum-remote-lan", "__Host-bareum-remote"])
+        XCTAssertFalse(quit)
+        host.replyToDelete()
+        checkLogout(warning: false)
+        XCTAssertTrue(quit)
+        XCTAssertEqual(cookieNames("127.0.0.10"), ["tr_direct"])
+    }
+
+    func testLogoutDenied() throws {
+        try beginLogout(.denied)
+        checkLogout(warning: true)
+    }
+
+    func testLogoutDisconnect() throws {
+        try beginLogout(.disconnect)
+        checkLogout(warning: true)
+    }
+
+    func testLogoutDoesNotFollowRedirect() throws {
+        let destination = try FakeHost()
+        defer { destination.stop() }
+        try beginLogout(.redirect(destination.origin))
+        checkLogout(warning: true)
+        XCTAssertTrue(destination.requests.isEmpty)
+    }
+
+    func testLogoutTimeout() throws {
+        try beginLogout(.hold)
+        let start = ProcessInfo.processInfo.systemUptime
+        XCTAssertTrue(cookieNames().contains("bareum-remote-lan"))
+        checkLogout(warning: true)
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertGreaterThan(elapsed, 1)
+        XCTAssertLessThan(elapsed, 4)
+    }
+
+    func testUnreadableKeychainAllowsServerDeletion() throws {
+        final class Locked: AccessCodeStore {
+            var triedDeletion = false
+            func get(_ server: Server) throws -> AccessCode? { throw KeychainFailure(status: -1) }
+            func put(_ value: AccessCode?, for server: Server) throws {
+                triedDeletion = value == nil
+                throw KeychainFailure(status: -1)
+            }
+        }
+        let locked = Locked()
+        viewer = makeViewer(codes: locked)
+        let saved = try register()
+        try addCookie("tr_direct")
+        XCTAssertThrowsError(try viewer.applyEdit(old: saved, next: saved, change: .clear))
+        try viewer.applyEdit(old: saved, next: nil, change: .clear)
+        wait("목록과 쿠키 삭제") { !self.viewer.cleaningAccess }
+        XCTAssertTrue(locked.triedDeletion)
+        XCTAssertNil(ServerStore(file: viewer.store.file).server(id: saved.id))
+        XCTAssertTrue(cookieNames().isEmpty)
+        XCTAssertEqual(viewer.list.message, Strings.keyMayRemain)
+    }
+
+    func testWebKitAuthRedirectDoesNotForwardCode() throws {
+        let destination = try FakeHost()
+        defer { destination.stop() }
+        host.stop()
+        host = try FakeHost(authRedirect: destination.origin)
+        let server = try register()
+        try viewer.codes.put(AccessCode(FakeHost.code), for: server)
+        viewer.connect(server: server)
+        let page = try XCTUnwrap(viewer.current?.webView)
+        wait("리디렉트 차단") { self.js("document.getElementById('authError')?.textContent", in: page) as? String == "Disconnected" }
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" && $0.body == FakeHost.code }.count, 1)
+        XCTAssertTrue(destination.requests.isEmpty)
+    }
+
+    func testWebKitIframeCannotRequestOrReceiveCode() throws {
+        let child = try FakeHost()
+        defer { child.stop() }
+        host.stop()
+        host = try FakeHost(frame: child.origin.appendingPathComponent("frame"))
+        let server = try register()
+        try viewer.codes.put(AccessCode(FakeHost.code), for: server)
+        viewer.connect(server: server)
+        let page = try XCTUnwrap(viewer.current?.webView)
+        wait("하위 틀의 로그인 요청") { self.js("window.report", in: page) as? String == "ready" }
+        _ = js("frames[0].postMessage('check','*')", in: page)
+        wait("하위 틀의 입력칸 확인") { self.js("window.report", in: page) as? String == "empty" }
+        XCTAssertFalse(viewer.current?.loginShowing == true)
+        XCTAssertEqual(child.requests.map(\.path), ["/frame"])
+        XCTAssertFalse(host.requests.contains { $0.path == "/api/auth" })
     }
 }

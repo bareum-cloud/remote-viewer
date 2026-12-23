@@ -69,7 +69,9 @@ TailRemote 의 로그인 칸에 LAN / VPN 주소를 통째로 붙여 넣을 수 
 
 | 적은 것 | 여는 곳 |
 |---|---|
-| `my-mac.example.ts.net` | `https` · 포트 7443 |
+| `my-mac.example.ts.net` | `https` · 포트 7453 |
+| `my-mac.example.ts.net:7443` | `https` · TailRemote |
+| `192.0.2.10:7454` | `http` · Bareum Remote LAN |
 | `192.0.2.10:7444` | `http`(TailRemote 의 LAN / VPN 방식) |
 | `https://my-mac.example.ts.net` | 적은 대로(포트 443) |
 | `http://192.0.2.10:7444/t/코드` | 주소만 엽니다. 코드는 로그인 칸에 한 번 대신 넣습니다 |

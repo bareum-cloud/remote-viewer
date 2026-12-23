@@ -57,6 +57,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let capture: KeyCapture
     private let keepCodeForRetry: Bool
     private var openSheets: [NSWindow] = []
+    private var logoutClient: URLSession?
+    private(set) var logoutConfirmed = false
     private var leaveCompletion: (() -> Void)?
 
     private var isCurrent: Bool { owner?.currentID == id }
@@ -89,6 +91,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         content.add(bridge, name: PageBridge.statsHandler)
         content.add(bridge, contentWorld: .defaultClient, name: LoginHelp.editHandler) // Bareum
         content.addScriptMessageHandler(bridge, contentWorld: .page, name: PageBridge.clipboardReadHandler)
+        content.addUserScript(WKUserScript(source: SessionLogout.observe,
+                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: StreamMonitor.script,
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: PageBridge.clipboardScript,
@@ -145,10 +149,11 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
-    /// 이 연결의 웹 화면에만 대고: 눌린 키를 떼고 → 페이지를 떠난다(호스트 페이지가 `pagehide` 에서
-    /// 세션 삭제를 보낸다) → 끝났다고 알린다. 페이지가 멎어 있어도 `limit` 안에 끝난다.
+    /// 키를 뗀 뒤 진행 중인 인증과 세션 생성을 기다리고, 삭제 응답까지 받은 뒤 화면을 떠난다.
+    /// 응답이나 페이지가 멎어도 전체 대기 시간은 limit 안으로 제한한다.
     func leave(releasing scripts: [String], limit: TimeInterval = 2, completion: @escaping () -> Void) {
         code = nil
+        let hadPicture = remoteShowing
         remoteShowing = false
         loginShowing = false
         leaveCompletion = completion
@@ -161,9 +166,26 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.uiDelegate = nil
 
         let farewell = (scripts + [PageBridge.blurLoginScript + ";"]).joined(separator: "\n")
-        webView.evaluateJavaScript(farewell) { [weak self] _, _ in
+        let prepare = farewell + """
+
+        if (location.origin !== new URL(expected).origin) return null;
+        return await window.bareumLeave();
+        """
+        webView.callAsyncJavaScript(prepare, arguments: ["expected": origin.absoluteString], in: nil, in: .page) { [weak self] result in
             guard let self, self.leaveCompletion != nil else { return }
-            self.webView.load(URLRequest(url: Self.blank))
+            guard case let .success(value) = result, let state = value as? [String: Any],
+                  let ids = state["ids"] as? [String],
+                  ids.allSatisfy({ $0.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil }) else {
+                return self.depart(confirmed: !self.pageArrived && !hadPicture)
+            }
+            let known = state["uncertain"] as? Bool == false
+            guard !ids.isEmpty else { return self.depart(confirmed: known && !hadPicture) }
+            self.webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+                guard let self, self.leaveCompletion != nil else { return }
+                self.logoutClient = SessionLogout.send(ids: ids, origin: self.origin, cookies: cookies) { [weak self] ok in
+                    self?.depart(confirmed: known && ok)
+                }
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
             guard let self, self.leaveCompletion != nil else { return }
@@ -172,11 +194,19 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    private func depart(confirmed: Bool) {
+        guard leaveCompletion != nil else { return }
+        logoutConfirmed = confirmed
+        webView.load(URLRequest(url: Self.blank))
+    }
+
     private static let blank = URL(string: "about:blank")!
 
     private func finishLeaving() {
         guard let done = leaveCompletion else { return }
         leaveCompletion = nil
+        logoutClient?.invalidateAndCancel()
+        logoutClient = nil
         webView.navigationDelegate = nil
         webView.stopLoading()
         done()
@@ -230,7 +260,9 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func refreshLoginHelp() {
         guard isCurrent, loginShowing, let serverName = owner?.currentName else { return }
-        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName)], // Bareum
+        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName),
+                                                                    "remotePort": HostDefaults.remotePort,
+                                                                    "lanPorts": HostDefaults.lanPorts],
                                     in: nil, in: .defaultClient, completionHandler: nil)
     }
 

@@ -9,10 +9,17 @@ final class FakeHost {
         let path: String
         let body: String
         let cookie: String
+        let origin: String
     }
 
     static let code = "Ab4c90"
 
+    enum DeleteReply { case ok, hold, denied, disconnect, redirect(URL) }
+    private let deleteReply: DeleteReply
+    private var held: NWConnection?
+    private let deletesOnExit: Bool
+    private let authRedirect: URL?
+    private let frame: URL?
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-host")
     private let lock = NSLock()
@@ -25,7 +32,12 @@ final class FakeHost {
     var origin: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
 
     /// `delay`: 첫 페이지를 이만큼 늦게 준다. `password`: 접속 코드가 아니라 암호를 묻는 CokacRemote 모양의 양식을 준다.
-    init(delay: TimeInterval = 0, readDelay: TimeInterval = 0, password: Bool = false, probeStatus: String? = nil) throws {
+    init(delay: TimeInterval = 0, readDelay: TimeInterval = 0, password: Bool = false, probeStatus: String? = nil,
+         deleteReply: DeleteReply = .ok, deletesOnExit: Bool = true, authRedirect: URL? = nil, frame: URL? = nil) throws {
+        self.deleteReply = deleteReply
+        self.deletesOnExit = deletesOnExit
+        self.authRedirect = authRedirect
+        self.frame = frame
         self.probeStatus = probeStatus
         self.password = password
         let parameters = NWParameters.tcp
@@ -44,7 +56,19 @@ final class FakeHost {
         guard ready.wait(timeout: .now() + 5) == .success else { throw CocoaError(.fileReadUnknown) }
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        queue.async { self.held?.cancel(); self.held = nil }
+    }
+
+    func replyToDelete() {
+        queue.async {
+            guard let connection = self.held else { return }
+            self.held = nil
+            connection.send(content: Data("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".utf8),
+                            completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
 
     private func read(_ connection: NWConnection, _ buffer: Data, _ delay: TimeInterval) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -52,6 +76,13 @@ final class FakeHost {
             let all = buffer + (data ?? Data())
             if let request = Self.parse(all) {
                 self.lock.withLock { self.log.append(request) }
+                if request.method == "DELETE" {
+                    switch self.deleteReply {
+                    case .hold: self.held = connection; return
+                    case .disconnect: connection.cancel(); return
+                    default: break
+                    }
+                }
                 let wait = request.path == "/" ? delay : 0
                 self.queue.asyncAfter(deadline: .now() + wait) {
                     connection.send(content: self.answer(request), completion: .contentProcessed { _ in connection.cancel() })
@@ -73,7 +104,8 @@ final class FakeHost {
         let body = String(text[end.upperBound...])
         guard body.utf8.count >= Int(header("content-length").trimmingCharacters(in: .whitespaces)) ?? 0 else { return nil }
         let first = lines[0].split(separator: " ").map(String.init)
-        return Request(method: first[0], path: first[1], body: body, cookie: header("cookie"))
+        return Request(method: first[0], path: first[1], body: body, cookie: header("cookie"),
+                       origin: header("origin").trimmingCharacters(in: .whitespaces))
     }
 
     private func answer(_ request: Request) -> Data {
@@ -81,8 +113,36 @@ final class FakeHost {
         switch (request.method, request.path) {
         case ("GET", "/"):
             type = "text/html; charset=utf-8"
-            body = Self.page
+            body = Self.page(deletesOnExit: deletesOnExit)
+            if let frame {
+                body = """
+                <!doctype html><div id="connection"><form id="authForm" hidden>\(Self.codeField)</form></div>
+                <iframe src="\(frame.absoluteString)"></iframe>
+                <script>
+                window.addEventListener('message', e => { window.report = e.data; });
+                </script>
+                """
+            }
             if password { body = body.replacingOccurrences(of: Self.codeField, with: Self.passwordField) }
+        case ("GET", "/frame"):
+            type = "text/html; charset=utf-8"
+            body = """
+            <!doctype html><div id="connection"><form id="authForm">\(Self.codeField)</form></div>
+            <script>
+            authForm.onsubmit = e => { e.preventDefault(); fetch('/frame-submit', {method:'POST',body:authToken.value}); };
+            window.webkit.messageHandlers.trvState.postMessage({login:true});
+            window.addEventListener('message', () => parent.postMessage(authToken.value === '' ? 'empty' : 'filled', '*'));
+            parent.postMessage('ready', '*');
+            </script>
+            """
+        case ("DELETE", _):
+            switch deleteReply {
+            case .denied: status = "401 Unauthorized"
+            case .redirect(let url):
+                status = "307 Temporary Redirect"
+                extra = "Location: \(url.absoluteString)\r\n"
+            default: break
+            }
         case ("GET", "/api/status"):
             if let probeStatus {
                 status = probeStatus
@@ -90,8 +150,13 @@ final class FakeHost {
             }
             sessions += 1
             body = "{\"ok\":\(request.cookie.contains("fake=yes")),\"id\":\"s\(sessions)\"}"
+        case ("POST", "/api/offer"):
+            body = "{\"sessionID\":\"s\(sessions)\"}"
         case ("POST", "/api/auth"):
-            if request.body == Self.code {
+            if let authRedirect {
+                status = "307 Temporary Redirect"
+                extra = "Location: \(authRedirect.absoluteString)\r\n"
+            } else if request.body == Self.code {
                 extra = "Set-Cookie: fake=yes; Path=/; Max-Age=31536000; HttpOnly\r\n"
             } else {
                 status = request.body == "limited" ? "429 Too Many Requests" : "401 Unauthorized"
@@ -105,7 +170,8 @@ final class FakeHost {
 
     private static let codeField = #"<input id="authToken" type="password" autocomplete="current-password" data-i18n-placeholder="conn.authPlaceholder">"#
     private static let passwordField = #"<input id="authToken" type="password" autocomplete="off" placeholder="비밀번호">"#
-    private static let page = """
+    private static func page(deletesOnExit: Bool) -> String {
+        """
     <!doctype html><title>Fake</title>
     <main id="viewer"><div id="stage" tabindex="0"><video id="screen"></video></div></main>
     <div id="connection"><div class="connectionCard"><form id="authForm" hidden>
@@ -142,10 +208,12 @@ final class FakeHost {
     });
     function load() {
       return fetch('/api/status').then(function (r) { return r.json(); }).then(function (s) {
-        session = s.id;
         $('authForm').hidden = s.ok;
         $('connection').hidden = s.ok;
-        if (s.ok) transport('connected', 'open');
+        if (s.ok) return fetch('/api/offer', {method:'POST', body:'{}'}).then(r => r.json()).then(answer => {
+          session = answer.sessionID;
+          transport('connected', 'open');
+        });
       });
     }
     $('authForm').onsubmit = function (e) {
@@ -166,11 +234,12 @@ final class FakeHost {
       });
     };
     window.addEventListener('pagehide', function () {
-      fetch('/api/sessions/' + session, { method: 'DELETE', keepalive: true });
+      if (\(deletesOnExit) && session) fetch('/api/sessions/' + session, { method: 'DELETE', keepalive: true }).catch(() => {});
       // 떠나면서도 「원격 화면을 보이는 중」이라고 우긴다.
       try { window.webkit.messageHandlers.trvState.postMessage({ remote: true, login: false }); } catch (e) {}
     });
     load();
     </script>
     """
+    }
 }

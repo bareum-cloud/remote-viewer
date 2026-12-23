@@ -74,7 +74,9 @@ Otherwise it leaves the field unchanged and shows a message.
 
 | You type | The app opens |
 |---|---|
-| `my-mac.example.ts.net` | `https`, port 7443 |
+| `my-mac.example.ts.net` | `https`, port 7453 |
+| `my-mac.example.ts.net:7443` | `https` (TailRemote) |
+| `192.0.2.10:7454` | `http` (Bareum Remote LAN) |
 | `192.0.2.10:7444` | `http` (the LAN / VPN mode of TailRemote) |
 | `https://my-mac.example.ts.net` | Exactly that (port 443) |
 | `http://192.0.2.10:7444/t/CODE` | The address only. The code is entered in the sign-in form once |

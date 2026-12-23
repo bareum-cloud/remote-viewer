@@ -39,7 +39,8 @@ struct Server: Codable, Equatable, Identifiable {
         languageKey = try box.decodeIfPresent(LanguageKey.self, forKey: .languageKey) ?? (legacyList && kind == .mac ? .controlOptionSpace : kind.defaultLanguageKey) // Bareum
         pinned = try box.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         // 코드가 든 주소를 적어 두었으면 읽는 자리에서 뗀다.
-        if let parsed = HostAddress.parse(address) { address = parsed.originText }
+        // 저장할 때는 항상 origin을 쓴다. 예전 목록의 생략된 포트만 원본 기본값으로 복원한다.
+        if let parsed = HostAddress.parse(address, defaultPort: HostDefaults.originalPort) { address = parsed.originText }
     }
 }
 
@@ -72,7 +73,7 @@ final class ServerStore {
                 servers.append(try Server(from: rows.superDecoder(), legacyList: formatVersion == nil)) // Bareum
             } // Bareum
             recent = (try box.decodeIfPresent([String].self, forKey: .recent) ?? [])
-                .compactMap { HostAddress.parse($0)?.originText }
+                .compactMap { HostAddress.parse($0, defaultPort: HostDefaults.originalPort)?.originText }
         }
     }
 

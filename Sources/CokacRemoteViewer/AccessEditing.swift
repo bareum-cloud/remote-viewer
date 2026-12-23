@@ -28,34 +28,47 @@ extension ViewerController {
             try codes.put(value, for: server)
             undo.append((server, before))
         }
-        do {
-            if logout, let old { try update(old, nil) }
-            if case let .replace(value) = change, let next { try update(next, AccessCode(value)) }
-            if let next { try store.save(next) }
-            else if let old { try store.remove(id: old.id) }
-        } catch {
-            for (server, before) in undo.reversed() { try codes.put(before, for: server) }
-            throw error
+        var keyMayRemain = false
+        if next == nil, let old {
+            // 목록 쓰기가 실패하면 키도 그대로 둔다. 삭제에는 키를 읽을 필요가 없다.
+            try store.remove(id: old.id)
+            do { try codes.put(nil, for: old) }
+            catch { keyMayRemain = true }
+        } else if let next {
+            do {
+                if logout, let old { try update(old, nil) }
+                if case let .replace(value) = change { try update(next, AccessCode(value)) }
+                try store.save(next)
+            } catch {
+                for (server, before) in undo.reversed() { try codes.put(before, for: server) }
+                throw error
+            }
         }
         if logout, let old, let host = HostAddress.parse(old.address)?.host {
-            clearLogin(on: host)
+            clearLogin(on: host, keyMayRemain: keyMayRemain)
+        } else if keyMayRemain {
+            tell(Strings.keyMayRemain)
         }
     }
 
-    private func clearLogin(on host: String) {
+    private func clearLogin(on host: String, keyMayRemain: Bool) {
         cleaningAccess = true
         if let current, HostAddress.parse(current.origin.absoluteString)?.host == host { disconnect() }
+        let sessions = leaving.filter { HostAddress(origin: $0.origin, code: nil).host == host }
         afterLeaving { [self] in
             let jar = dataStore.httpCookieStore
             jar.getAllCookies { cookies in
                 let pending = DispatchGroup()
-                for cookie in cookies where cookie.name == "tr_direct" &&
-                    cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) == host {
+                for cookie in cookies where HostDefaults.matches(cookie, host: host) {
                     pending.enter()
                     jar.delete(cookie) { pending.leave() }
                 }
                 pending.notify(queue: .main) {
                     self.cleaningAccess = false
+                    var warnings: [String] = []
+                    if sessions.contains(where: { !$0.logoutConfirmed }) { warnings.append(Strings.logoutUnconfirmed) }
+                    if keyMayRemain { warnings.append(Strings.keyMayRemain) }
+                    if !warnings.isEmpty { self.tell(warnings.joined(separator: "\n")) }
                     self.afterAccessCleanup?()
                     self.afterAccessCleanup = nil
                 }

@@ -41,7 +41,7 @@ function login(attributes, origin = 'http://192.0.2.7:7444/') {
     }
   };
   const run = vm.runInNewContext(`copy => { ${script()} }`,
-    {document, Event, URL, location: new URL(origin),
+    {document, Event, URL, remotePort: 7453, lanPorts: [7444, 7454], location: new URL(origin),
      window: {webkit: {messageHandlers: {trvEditServer: {postMessage: () => editsRequested++}}}}});
   const install = name => run({title: `「${name}」의 접속 코드를 넣어 주세요`, detail: '서버 수정 안내',
                                edit: '서버 수정', differentAddress, noCode});

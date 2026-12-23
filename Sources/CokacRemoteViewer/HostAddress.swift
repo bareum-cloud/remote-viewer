@@ -2,6 +2,19 @@ import Darwin
 import Foundation
 import SystemConfiguration
 
+enum HostDefaults {
+    static let originalPort = 7443
+    static let remotePort = 7453
+    static let lanPorts = [7444, 7454]
+    static let lanPortsText = lanPorts.map(String.init).joined(separator: ", ")
+    static let loginCookies: Set<String> = ["tr_direct", "__Host-bareum-remote", "bareum-remote-lan"]
+
+    static func matches(_ cookie: HTTPCookie, host: String) -> Bool {
+        loginCookies.contains(cookie.name) &&
+            cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) == host
+    }
+}
+
 /// 사람이 적은 주소를 「여는 주소(origin)」와 「접속 코드」로 나눈 것.
 /// 코드는 이 값 안에만 있고 origin 에는 들어가지 않으므로, origin 만 저장 · 표시 · 기록하면 된다.
 struct HostAddress: Equatable {
@@ -19,9 +32,8 @@ struct HostAddress: Equatable {
         return url.port.map { "\(shownHost):\($0)" } ?? shownHost
     }
 
-    /// 스킴을 적었으면 적은 대로 연다(포트 없는 https 는 443). 적지 않았으면 포트 7444 는
-    /// http(Direct), 그 밖은 https 이고 포트가 없으면 7443 이다.
-    static func parse(_ raw: String) -> HostAddress? {
+    /// 스킴을 적으면 그대로 연다. 생략하면 두 앱의 LAN 포트만 HTTP로 연다.
+    static func parse(_ raw: String, defaultPort: Int = HostDefaults.remotePort) -> HostAddress? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         let hasScheme = text.contains("://")
@@ -35,8 +47,8 @@ struct HostAddress: Equatable {
         var port = parts.port
         if let port, !(1...65535).contains(port) { return nil }
         if !hasScheme {
-            if port == 7444 { scheme = "http" }
-            if port == nil { port = 7443 }
+            if let port, HostDefaults.lanPorts.contains(port) { scheme = "http" }
+            if port == nil { port = defaultPort }
         }
         if port == (scheme == "https" ? 443 : 80) { port = nil }
 

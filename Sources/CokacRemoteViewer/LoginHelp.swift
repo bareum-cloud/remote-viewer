@@ -39,7 +39,7 @@ enum LoginHelp {
       const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
       field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
 
-      // 스킴을 생략하면 HostAddress.parse 와 같이 7444 는 HTTP, 그 밖은 HTTPS 이며 기본 포트는 7443 이다.
+      // 앱에서 주소 입력과 같은 포트 설정을 받는다.
       function readAddress(text) {
         try {
           const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
@@ -48,8 +48,8 @@ enum LoginHelp {
           if (hasScheme) return url;
 
           // URL 이 생략하는 명시적 기본 포트(443, 80)도 찾아야 한다.
-          const port = url.port || new URL('http://' + text).port || '7443';
-          if (port === '7444') url.protocol = 'http:';
+          const port = url.port || new URL('http://' + text).port || String(remotePort);
+          if (lanPorts.includes(Number(port))) url.protocol = 'http:';
           url.port = port;
           return url;
         } catch { return null; }
