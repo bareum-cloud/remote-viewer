@@ -205,3 +205,9 @@ enum Strings {
         return String(decoding: data, as: UTF8.self)
     }
 }
+
+extension Strings {
+    static func keychainError(_ status: Int32) -> String {
+        text("키체인에 접근하지 못했습니다(오류 \(status)).", "Unable to access the keychain (error \(status)).")
+    }
+}
