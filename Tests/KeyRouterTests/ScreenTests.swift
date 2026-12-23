@@ -210,3 +210,30 @@ final class ScreenTests: XCTestCase {
         }
     }
 }
+
+extension ScreenTests {
+    func testAccessFieldHidesValueAndSplitsPastedLink() throws {
+        let sample = UUID().uuidString
+        let editor = ServerEditor(server: servers[0])
+        let access = editor.access
+        access.load(AccessCode(sample, rejected: true))
+        XCTAssertTrue(access.hint.stringValue == Strings.accessRejected)
+        XCTAssertFalse((access.hidden.accessibilityValue() ?? "").contains(sample))
+        XCTAssertTrue(access.visible.stringValue.isEmpty)
+        access.toggle()
+        XCTAssertTrue(access.visible.stringValue == sample)
+        access.toggle()
+        XCTAssertTrue(access.visible.stringValue.isEmpty)
+        access.hidden.stringValue = "https://other.example:444/t/" + FakeHost.code
+        access.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: access.hidden))
+        XCTAssertTrue(access.hidden.stringValue == FakeHost.code)
+        XCTAssertTrue(access.hint.stringValue.contains("other.example:444"))
+        XCTAssertFalse(access.hint.stringValue.contains(FakeHost.code))
+        XCTAssertTrue(try access.change() == .replace(FakeHost.code))
+        access.clear()
+        XCTAssertTrue(try access.change() == .clear)
+        XCTAssertTrue(access.hidden.stringValue.isEmpty)
+        Log.flush()
+        XCTAssertFalse(try String(contentsOf: Log.url).contains(sample))
+    }
+}

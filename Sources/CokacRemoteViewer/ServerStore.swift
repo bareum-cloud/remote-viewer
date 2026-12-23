@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// 저장한 서버 하나. 주소는 origin 만 담는다(접속 코드는 어디에도 저장하지 않는다).
+/// 저장한 서버 하나. 주소는 origin 만 담는다(접속 코드는 키체인에 따로 저장한다).
 struct Server: Codable, Equatable, Identifiable {
     enum Kind: String, Codable, CaseIterable {
         case mac, windows

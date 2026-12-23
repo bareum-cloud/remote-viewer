@@ -48,8 +48,9 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
    CokacRemote uses Tailscale addresses only.
 2. **Type that address** in the field at the top of Bareum Remote Viewer and press **연결** (Connect). If the address
    contains an access code (`/t/CODE` or `?token=`), the app enters the code for you. To keep the server in the list, use
-   **서버 추가…** (Add server) instead, then double-click the entry. The list saves the address **without the
-   code**, so you type the code when the sign-in form asks for it, usually only the first time.
+   **서버 추가…** (Add server) instead, then double-click the entry. Paste a code or link into **Access Key** in Add Server or Edit Server
+   to save the code separately. Check the source shown below the field, since links from other addresses are accepted.
+   Use Show to inspect the key, or Remove followed by Save to delete it.
 3. **Allow Accessibility** when the app asks. It connects by itself once the permission is on.
 4. **Sign in, if the host asks.** What to type depends on the host:
 
@@ -58,6 +59,10 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 | TailRemote, **LAN / VPN** address | An access code | The six characters after `/t/` in the address shown in the TailRemote window on the computer you want to control |
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
+
+The viewer fills the TailRemote form once for a matching server ID, scheme, host and port. A new link in the
+top field takes priority. If the host rejects a saved code, the editor opens and automatic entry stops.
+Signing in manually with a different code on a listed server offers to save it.
 
 Older TailRemote addresses use a 32-character code. If the address contains `?token=`, enter the full code after it.
 
@@ -139,8 +144,12 @@ while the app is in the background.
 | `~/Downloads` | Files you receive from the host |
 
 - The app itself sends nothing to us or to anyone else. It has no telemetry and no update check.
-- The app does not write access codes to `servers.json` or to the log. The sign-in cookie is a different matter:
-  the one TailRemote sets contains the code, and it stays on your Mac for up to a year.
+- Saved access keys and rejection flags live in this Mac’s file-based login keychain. The self-signed build lacks an
+  app access group for the data protection keychain. The file keychain trusts only the creating app by default
+  and must be unlocked. Codes are kept out of the server list, its backups and the app log.
+- Even if you decline to save a key, TailRemote’s `tr_direct` sign-in cookie contains the code for up to a year.
+  Removing a key or server, or changing its address, disconnects from the old host and clears that cookie.
+  Other ports on the same host are signed out too.
 - The log has no clipboard text and no ordinary typing. It does have **host names, shortcuts you pressed, and
   the path of the app**. Hide those before you share it.
 

@@ -173,10 +173,6 @@ enum Strings {
         text("「\(name)」을(를) 목록에서 지울까요?", "Remove “\(name)” from the list?")
     }
 
-    static func removeHelp(_ address: String) -> String {
-        text("\(address)\n목록에서만 지웁니다. 그 컴퓨터에는 아무 일도 일어나지 않습니다.", "\(address)\nThis removes the saved entry. The remote computer is unaffected.")
-    }
-
     static func connectingTo(_ name: String) -> String {
         text("\(name)에 연결하는 중입니다", "Connecting to \(name)")
     }
@@ -215,4 +211,18 @@ extension Strings {
 extension Strings {
     static let saveAccess = text("이 코드를 저장할까요?", "Save this access code?")
     static let skipSave = text("저장 안 함", "Don’t Save")
+}
+
+extension Strings {
+    static let accessKey = text("액세스 키", "Access Key")
+    static let revealAccess = text("보기", "Show")
+    static let hideAccess = text("가리기", "Hide")
+    static let accessRejected = text("접속 코드가 바뀌었습니다.", "The access code has changed.")
+    static let invalidAccess = text("액세스 키 또는 접속 코드가 든 링크를 넣어 주세요.", "Enter an access key or a link containing a code.")
+    static let confirmAccessRemoval = text("기존 액세스 키와 로그인 쿠키를 지울까요?", "Remove the previous access key and sign-in cookie?")
+    static let logoutHelp = text("이 호스트에 연결되어 있으면 먼저 끊습니다. 기존 액세스 키와 로그인 쿠키를 지우면 같은 호스트의 다른 포트 서버도 함께 로그아웃됩니다.",
+                                 "Any connection to this host will be closed first. Removing the old access key and sign-in cookie also signs you out of servers on other ports of this host.")
+    static func importedAccess(_ address: String) -> String {
+        text("\(address)의 링크에서 가져온 코드입니다.", "Code from the link for \(address).")
+    }
 }

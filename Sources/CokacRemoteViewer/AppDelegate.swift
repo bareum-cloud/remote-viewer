@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func prepareToTerminate(_ reply: @escaping () -> Void) -> NSApplication.TerminateReply {
         if terminationPending { return .terminateLater }
         waitingTarget = nil
-        guard let viewer, viewer.current != nil || !viewer.leaving.isEmpty else { return .terminateNow }
+        guard let viewer, viewer.current != nil || !viewer.leaving.isEmpty || viewer.cleaningAccess else { return .terminateNow }
         terminationPending = true
         viewer.leaveForQuit(reply)
         return .terminateLater

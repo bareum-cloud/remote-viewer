@@ -21,7 +21,9 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private(set) var leaving: [RemoteSession] = []
 
     private let capture: KeyCapture
-    private let dataStore: WKWebsiteDataStore
+    let dataStore: WKWebsiteDataStore // Bareum
+    var cleaningAccess = false // Bareum
+    var afterAccessCleanup: (() -> Void)? // Bareum
     private let isThisMac: (String) -> Bool
     private let requestLocalNetwork: () -> Void
     private var requestedLocalNetwork = false
@@ -221,7 +223,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     /// 이미 그 서버에 붙어 있으면 그 화면으로 돌아간다. 아니면 지금 연결을 떠나고 새로 만든다.
     func connect(_ target: ConnectionTarget, fresh: Bool = false) {
-        guard !quitting else { return }
+        guard !quitting, !cleaningAccess else { return } // Bareum
         if !fresh, target.code == nil, let current, current.origin == target.origin {
             showScreen()
             return
@@ -300,7 +302,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
-    private func afterLeaving(_ work: @escaping () -> Void) {
+    func afterLeaving(_ work: @escaping () -> Void) {
         if leaving.isEmpty { work() } else { whenLeft.append(work) }
     }
 
@@ -309,7 +311,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         quitting = true
         list.showMessage(nil)
         leaveCurrent()
-        afterLeaving(done)
+        afterLeaving { [self] in if cleaningAccess { afterAccessCleanup = done } else { done() } } // Bareum
     }
 
     private func moveFocusToList() {
@@ -415,7 +417,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         refresh()
     }
 
-    private func attempt(_ work: () throws -> Void) {
+    func attempt(_ work: () throws -> Void) {
         do {
             try work()
         } catch {
@@ -455,12 +457,14 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     private func openEditor(_ editor: ServerEditor) {
         guard window.attachedSheet == nil else { return }
+        do { try configureAccess(editor) } // Bareum
+        catch { tell(error.localizedDescription); return }
         self.editor = editor
-        editor.onSave = { [weak self] server in try self?.store.save(server) }
         capture.beginSuspend("server editor")
         window.beginSheet(editor.window) { [weak self] _ in
             self?.capture.endSuspend("server editor")
             self?.editor = nil
+            editor.afterSave?() // Bareum
         }
     }
 
@@ -468,7 +472,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         guard window.attachedSheet == nil else { return }
         present(Self.deleteAlert(for: server)) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
-            self?.attempt { try self?.store.remove(id: server.id) }
+            self?.attempt { try self?.applyEdit(old: server, next: nil, change: .clear) }
             self?.moveFocusToList()
         }
     }
@@ -476,7 +480,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     static func deleteAlert(for server: Server) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = Strings.confirmRemove(server.name) // Bareum
-        alert.informativeText = Strings.removeHelp(HostAddress.displayText(server.address)) // Bareum
+        alert.informativeText = HostAddress.displayText(server.address) + "\n" + Strings.logoutHelp // Bareum
         let delete = alert.addButton(withTitle: Strings.remove) // Bareum
         delete.hasDestructiveAction = true
         // Return 한 번에 지워지지 않게 한다. Return 은 취소다.

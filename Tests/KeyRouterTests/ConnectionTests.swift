@@ -666,3 +666,58 @@ extension ConnectionTests {
         XCTAssertNil(viewer.window.attachedSheet)
     }
 }
+
+extension ConnectionTests {
+    func testCookieCleanupWaitsForLogoutOnOtherPort() throws {
+        let saved = try register()
+        let other = try FakeHost()
+        defer { other.stop() }
+        try viewer.codes.put(AccessCode(FakeHost.code), for: saved)
+        viewer.connect(text: other.origin.absoluteString + "t/" + FakeHost.code)
+        wait("다른 포트 로그인") { self.viewer.current?.remoteShowing == true }
+        let jar = try XCTUnwrap(viewer.current?.webView.configuration.websiteDataStore.httpCookieStore)
+        let cookie = try XCTUnwrap(HTTPCookie(properties: [.name:"tr_direct", .value:"sample", .domain:"127.0.0.1", .path:"/"]))
+        var added = false
+        jar.setCookie(cookie) { added = true }
+        wait("쿠키 추가") { added }
+        try viewer.applyEdit(old: saved, next: saved, change: .clear)
+        XCTAssertNil(viewer.current)
+        wait("쿠키 삭제") { !self.viewer.cleaningAccess }
+        XCTAssertTrue(other.requests.contains { $0.method == "DELETE" && $0.cookie.contains("tr_direct=") })
+        var names: [String]?
+        jar.getAllCookies { names = $0.map(\.name) }
+        wait("쿠키 확인") { names != nil }
+        XCTAssertEqual(names, ["fake"])
+        XCTAssertNil(try viewer.codes.get(saved))
+        XCTAssertNotNil(viewer.store.server(id: saved.id))
+    }
+
+    func testAddressChangeDoesNotTransferAndDeleteRemovesKey() throws {
+        let saved = try register()
+        try viewer.codes.put(AccessCode(FakeHost.code), for: saved)
+        var moved = saved
+        moved.address = "https://other.example/"
+        try viewer.applyEdit(old: saved, next: moved, change: .keep)
+        wait("주소 변경") { !self.viewer.cleaningAccess }
+        XCTAssertNil(try viewer.codes.get(saved))
+        XCTAssertNil(try viewer.codes.get(moved))
+        try viewer.applyEdit(old: moved, next: moved, change: .replace(FakeHost.code))
+        XCTAssertTrue(try viewer.codes.get(moved)?.code == FakeHost.code)
+        try viewer.applyEdit(old: moved, next: nil, change: .clear)
+        wait("서버 삭제") { !self.viewer.cleaningAccess }
+        XCTAssertNil(try viewer.codes.get(moved))
+        XCTAssertNil(viewer.store.server(id: moved.id))
+    }
+
+    func testDuplicateRollsBackKeyChange() throws {
+        let saved = try register()
+        try viewer.codes.put(AccessCode(FakeHost.code), for: saved)
+        var moved = saved
+        moved.address = "https://other.example/"
+        try viewer.store.save(Server(name: "Other", address: moved.address))
+        XCTAssertThrowsError(try viewer.applyEdit(old: saved, next: moved, change: .replace("sample")))
+        XCTAssertNil(try viewer.codes.get(moved))
+        XCTAssertTrue(try viewer.codes.get(saved)?.code == FakeHost.code)
+        XCTAssertEqual(viewer.store.server(id: saved.id), saved)
+    }
+}

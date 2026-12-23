@@ -1,8 +1,9 @@
 import AppKit
 
-/// 「서버 추가」 · 「고치기」 창. 이름 · 주소 · 종류 · 한/영 방식.
+/// 「서버 추가」 · 「수정」 창. 이름 · 주소 · 종류 · 한/영 방식.
 final class ServerEditor: NSObject {
     let window: NSWindow
+    let access = AccessCodeField() // Bareum
     let nameField = NSTextField()
     let addressField = NSTextField()
     let kindControl = NSSegmentedControl(labels: Server.Kind.allCases.map(\.label), trackingMode: .selectOne,
@@ -10,8 +11,9 @@ final class ServerEditor: NSObject {
     let languagePopup = NSPopUpButton()
     let errorLabel = NSTextField(wrappingLabelWithString: "")
     /// 저장한다. 던진 오류는 창 안에 보이고 창은 닫히지 않는다.
+    var afterSave: (() -> Void)? // Bareum
     var onSave: ((Server) throws -> Void)?
-    private let original: Server?
+    let original: Server?
     private var errorRow: NSGridRow?
 
     init(server: Server?, name: String = "", address: String = "") {
@@ -59,6 +61,8 @@ final class ServerEditor: NSObject {
             [caption(Strings.kind), kindControl], // Bareum
             [caption(Strings.languageSwitch), languagePopup], // Bareum
             [NSGridCell.emptyContentView, hint],
+            [caption(Strings.accessKey), access.row], // Bareum
+            [NSGridCell.emptyContentView, access.hint], // Bareum
             [NSGridCell.emptyContentView, errorLabel],
         ])
         grid.rowAlignment = .firstBaseline
@@ -66,7 +70,7 @@ final class ServerEditor: NSObject {
         grid.columnSpacing = 10
         grid.column(at: 0).xPlacement = .trailing
         grid.row(at: 4).topPadding = -4
-        errorRow = grid.row(at: 5)
+        errorRow = grid.row(at: 7) // Bareum
         errorRow?.isHidden = true
         for field in [nameField, addressField] { field.widthAnchor.constraint(equalToConstant: 350).isActive = true }
 
@@ -124,19 +128,32 @@ final class ServerEditor: NSObject {
             server.address = address.originText
             server.kind = kind
             server.languageKey = languageKey
+            if try access.change().requiresLogout(old: original, next: server) { // Bareum
+                access.confirm(in: window) { [weak self] in self?.commit(server) }
+            } else {
+                commit(server)
+            }
+        } catch { show(error) }
+    }
+
+    private func commit(_ server: Server) { // Bareum
+        do {
             try onSave?(server)
             close(.OK)
-        } catch {
-            errorLabel.stringValue = error.localizedDescription
-            errorRow?.isHidden = false
-            fit()
-        }
+        } catch { show(error) }
+    }
+
+    private func show(_ error: Error) {
+        errorLabel.stringValue = error.localizedDescription
+        errorRow?.isHidden = false
+        fit()
     }
 
     @objc func cancel(_ sender: Any?) { close(.cancel) }
 
     private func close(_ response: NSApplication.ModalResponse) {
         // 코드가 든 주소를 적었을 수 있다. 저장한 것은 주소뿐이고 칸에도 남기지 않는다.
+        access.clear() // Bareum
         addressField.stringValue = ""
         window.sheetParent?.endSheet(window, returnCode: response)
     }
