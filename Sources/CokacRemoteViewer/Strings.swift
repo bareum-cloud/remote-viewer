@@ -211,3 +211,8 @@ extension Strings {
         text("키체인에 접근하지 못했습니다(오류 \(status)).", "Unable to access the keychain (error \(status)).")
     }
 }
+
+extension Strings {
+    static let saveAccess = text("이 코드를 저장할까요?", "Save this access code?")
+    static let skipSave = text("저장 안 함", "Don’t Save")
+}

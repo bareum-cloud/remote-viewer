@@ -1,9 +1,10 @@
 import AppKit
 import WebKit
 
-/// 어디에 어떻게 붙을지. 접속 코드는 여기(메모리)에만 있다.
+/// 어디에 어떻게 붙을지. 링크의 코드는 메모리로만 전달한다.
 struct ConnectionTarget {
     var origin: URL
+    var serverID: UUID? // Bareum
     var code: String?
     var name: String
     var languageKey: LanguageKey
@@ -13,6 +14,7 @@ struct ConnectionTarget {
         guard let address = HostAddress.parse(server.address) else { throw BadAddress() }
         origin = address.origin
         code = nil
+        serverID = server.id // Bareum
         name = server.name
         languageKey = server.languageKey
     }
@@ -36,6 +38,8 @@ struct ConnectionTarget {
 /// 페이지 메시지와 탐색 콜백은 자기 번호가 창의 지금 번호일 때만 듣는다. 그래서 떠난 연결이
 /// 늦게 보낸 것이 새 연결이나 서버 목록에 닿을 길이 없다. 창과 공유하는 상태는 두지 않는다.
 final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
+    let serverID: UUID? // Bareum
+    private var attemptedLogin = false // Bareum
     let id: Int
     let origin: URL
     let webView: WKWebView
@@ -59,6 +63,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     init(id: Int, target: ConnectionTarget, owner: ViewerController, capture: KeyCapture,
          dataStore: WKWebsiteDataStore, frame: NSRect) {
+        serverID = target.serverID // Bareum
         self.id = id
         origin = target.origin
         code = target.code
@@ -78,6 +83,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         let bridge = PageBridge(owner: self)
         let content = config.userContentController
+        AccessLogin.install(content, bridge: bridge) // Bareum
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
         content.add(bridge, name: PageBridge.statsHandler)
@@ -208,6 +214,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             } else if wasLogin {
                 leaveLoginField()
             }
+        case AccessLogin.handler: owner?.loginResult(self, body: body) // Bareum
         case LoginHelp.editHandler: // Bareum
             if loginShowing { owner?.editLoginServer(self) } // Bareum
         case PageBridge.clipboardHandler:
@@ -228,9 +235,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     private func submitCodeOnce() {
-        guard let code else { return }
+        guard !attemptedLogin else { return } // Bareum
+        attemptedLogin = true // Bareum
+        let link = code // Bareum
         self.code = nil
-        webView.callAsyncJavaScript(PageBridge.submitCodeScript, arguments: ["code": code],
+        guard let code = owner?.loginCode(self, link: link) else { return } // Bareum
+        webView.callAsyncJavaScript(PageBridge.submitCodeScript, arguments: ["code": code, "expected": origin.absoluteString],
                                     in: nil, in: .defaultClient) { result in
             // 값도 오류 글도 남기지 않는다.
             if case .success(let entered) = result, entered as? Bool == true { Log.write("access code entered once") } else { Log.write("access code not entered") }

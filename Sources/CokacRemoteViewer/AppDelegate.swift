@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capture.restoreLeftovers()
         CrashGuard.install()
         installTerminationSignalHandlers()
-        let viewer = ViewerController()
+        let viewer = ViewerController(codes: KeychainAccessCodes()) // Bareum
         self.viewer = viewer
         buildMenu(viewer)
         viewer.mayConnect = { [weak self] target in self?.permitted(target) ?? true }

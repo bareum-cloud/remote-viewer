@@ -92,7 +92,7 @@ final class FakeHost {
             if request.body == Self.code {
                 extra = "Set-Cookie: fake=yes; Path=/; Max-Age=31536000; HttpOnly\r\n"
             } else {
-                status = "401 Unauthorized"
+                status = request.body == "limited" ? "429 Too Many Requests" : "401 Unauthorized"
                 body = request.body == "limited" ? "Too many attempts" : "Invalid access code"
             }
         default:

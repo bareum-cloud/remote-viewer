@@ -8,6 +8,7 @@ import WebKit
 final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     let window: NSWindow
     let list: ServerListView
+    let codes: AccessCodeStore // Bareum
     let store: ServerStore
     /// 연결하기 전에 묻는다. 거짓이면 연결하지 않는다(손쉬운 사용 권한이 아직 없다).
     var mayConnect: ((ConnectionTarget) -> Bool)?
@@ -35,10 +36,12 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private var lastContentProcessExit: TimeInterval?
     private var editor: ServerEditor?
 
-    init(store: ServerStore = ServerStore(), capture: KeyCapture = .shared,
+    init(codes: AccessCodeStore = MemoryAccessCodes(), // Bareum
+         store: ServerStore = ServerStore(), capture: KeyCapture = .shared,
          dataStore: WKWebsiteDataStore = .default(), clipboard: NSPasteboard = .general,
          isThisMac: @escaping (String) -> Bool = { ThisMac.isSelf($0) },
          requestLocalNetwork: @escaping () -> Void = LocalNetworkPrivacy.request) {
+        self.codes = codes // Bareum
         self.store = store
         self.capture = capture
         self.dataStore = dataStore
@@ -205,6 +208,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         list.clearAddress()
         var target = ConnectionTarget(address: address)
         if let saved = store.server(address: address.originText) {
+            target.serverID = saved.id // Bareum
             target.name = saved.name
             target.languageKey = saved.languageKey
         }
@@ -419,14 +423,14 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
-    private func tell(_ message: String) {
+    func tell(_ message: String) {
         guard screenVisible else { return list.showMessage(message) }
         let alert = NSAlert()
         alert.messageText = message
         present(alert) { _ in }
     }
 
-    private func present(_ alert: NSAlert, done: @escaping (NSApplication.ModalResponse) -> Void) {
+    func present(_ alert: NSAlert, done: @escaping (NSApplication.ModalResponse) -> Void) {
         capture.beginSuspend("alert")
         alert.beginSheetModal(for: window) { [capture] response in
             capture.endSuspend("alert")
