@@ -126,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
-    /// 끝내기 전에 호스트가 세션을 놓게 한다. 페이지가 멎어 있어도 2초 안에 끝난다.
+    /// 끝내기 전에 호스트가 세션을 놓게 한다. 세션 종료와 쿠키 정리는 각각 최대 2초 기다린다.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         prepareToTerminate { NSApp.reply(toApplicationShouldTerminate: true) }
     }

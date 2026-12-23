@@ -868,7 +868,14 @@ extension ConnectionTests {
 
     func testLogoutDenied() throws {
         try beginLogout(.denied)
-        checkLogout(warning: true)
+        checkLogout(warning: false)
+        XCTAssertEqual(viewer.logoutResult(on: "127.0.0.1"), .absent)
+    }
+
+    func testLogoutMissing() throws {
+        try beginLogout(.missing)
+        checkLogout(warning: false)
+        XCTAssertEqual(viewer.logoutResult(on: "127.0.0.1"), .absent)
     }
 
     func testLogoutDisconnect() throws {
@@ -945,5 +952,161 @@ extension ConnectionTests {
         XCTAssertFalse(viewer.current?.loginShowing == true)
         XCTAssertEqual(child.requests.map(\.path), ["/frame"])
         XCTAssertFalse(host.requests.contains { $0.path == "/api/auth" })
+    }
+}
+
+extension ConnectionTests {
+    private enum Exit: CaseIterable { case clear, move, switchServer, reload, disconnect, quit }
+    private enum Next: CaseIterable { case clear, remove, reconnect, quit }
+    private enum Response: CaseIterable {
+        case success, delayed, timeout, error, denied, offline
+
+        var reply: FakeHost.DeleteReply {
+            switch self {
+            case .success, .offline: return .ok
+            case .delayed, .timeout: return .hold
+            case .error: return .failure
+            case .denied: return .denied
+            }
+        }
+
+        var expected: LogoutResult {
+            switch self {
+            case .success, .delayed: return .closed
+            case .denied: return .absent
+            case .timeout, .error, .offline: return .unknown
+            }
+        }
+    }
+
+    func testLogoutMatrix() throws {
+        for exit in Exit.allCases {
+            for response in Response.allCases {
+                for next in Next.allCases {
+                    try autoreleasepool { try checkExit(exit, response, next) }
+                }
+            }
+        }
+    }
+
+    private func checkExit(_ exit: Exit, _ response: Response, _ next: Next) throws {
+        let row = "\(exit) / \(response) / \(next)"
+        host.stop()
+        host = try FakeHost(deleteReply: response.reply, deletesOnExit: false)
+        let other = try FakeHost()
+        defer { other.stop() }
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        viewer = makeViewer()
+        let saved = try register()
+        let sibling = Server(name: "다른 포트", address: other.origin.absoluteString)
+        try viewer.store.save(sibling)
+        connectWithCode()
+        try addCookie("tr_direct")
+        // 전환과 새로 고침은 로그인 화면까지만 연다. 새 세션이 앞 결과를 덮지 않게 한다.
+        if exit == .switchServer || exit == .reload {
+            let jar = viewer.dataStore.httpCookieStore
+            var removed = false
+            jar.getAllCookies { cookies in
+                guard let fake = cookies.first(where: { $0.name == "fake" }) else { return }
+                jar.delete(fake) { removed = true }
+            }
+            wait(row) { removed }
+        }
+        if response == .offline { host.stop() }
+        var quit = false
+        let clearing = exit == .clear || exit == .move
+        if clearing { try viewer.codes.put(AccessCode(FakeHost.code), for: saved) }
+        switch exit {
+        case .clear: try viewer.applyEdit(old: saved, next: saved, change: .clear)
+        case .move:
+            var moved = saved
+            moved.address = "https://other.example/"
+            try viewer.applyEdit(old: saved, next: moved, change: .keep)
+        case .switchServer: viewer.connect(server: sibling)
+        case .reload: viewer.reload()
+        case .disconnect: viewer.disconnect()
+        case .quit: viewer.leaveForQuit { quit = true }
+        }
+        if response == .delayed || response == .timeout {
+            wait(row) { !self.deleted.isEmpty }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            XCTAssertFalse(viewer.leaving.isEmpty, row)
+            XCTAssertFalse(quit, row)
+            XCTAssertTrue(cookieNames().contains("tr_direct"), row)
+            XCTAssertEqual(host.requests.filter { $0.path == "/" }.count, 1, row)
+            XCTAssertTrue(other.requests.isEmpty, row)
+            if response == .delayed { host.replyToDelete() }
+        }
+        wait(row) { self.viewer.leaving.isEmpty && !self.viewer.cleaningAccess }
+        if exit == .reload && response == .offline {
+            wait(row) { self.viewer.current == nil && self.viewer.leaving.isEmpty }
+        } else if exit == .switchServer || exit == .reload {
+            wait(row) { self.viewer.current?.loginShowing == true }
+        }
+        XCTAssertEqual(quit, exit == .quit, row)
+        XCTAssertEqual(viewer.logoutResult(on: "127.0.0.1"), response.expected, row)
+        XCTAssertEqual(viewer.logoutResult(on: "127.0.0.10"), .absent, row)
+        XCTAssertEqual(cookieNames().contains("tr_direct"), !clearing, row)
+        let warning = response.expected == .unknown ? Strings.logoutUnconfirmed : nil
+        if clearing {
+            XCTAssertNil(try viewer.codes.get(saved), row)
+            XCTAssertEqual(viewer.list.message, warning, row)
+        }
+        viewer.list.showMessage(nil)
+        switch next {
+        case .clear, .remove:
+            try viewer.codes.put(AccessCode(FakeHost.code), for: sibling)
+            try addCookie("tr_direct")
+            try viewer.applyEdit(old: sibling, next: next == .clear ? sibling : nil, change: .clear)
+            wait(row) { !self.viewer.cleaningAccess }
+            XCTAssertEqual(viewer.list.message, warning, row)
+            XCTAssertFalse(cookieNames().contains("tr_direct"), row)
+            XCTAssertNil(try viewer.codes.get(sibling), row)
+            XCTAssertEqual(viewer.store.server(id: sibling.id) == nil, next == .remove, row)
+        case .reconnect:
+            viewer.connect(text: sibling.address + "t/" + FakeHost.code)
+            if quit {
+                // 종료 중에는 새 연결을 열지 않는다.
+                XCTAssertNil(viewer.current, row)
+            } else {
+                wait(row) { self.viewer.current?.remoteShowing == true }
+                try viewer.applyEdit(old: sibling, next: sibling, change: .clear)
+                wait(row) { !self.viewer.cleaningAccess }
+                XCTAssertEqual(viewer.logoutResult(on: "127.0.0.1"), .closed, row)
+                XCTAssertNil(viewer.list.message, row)
+            }
+        case .quit:
+            var done = false
+            viewer.leaveForQuit { done = true }
+            wait(row) { done }
+            XCTAssertEqual(viewer.logoutResult(on: "127.0.0.1"), response.expected, row)
+        }
+    }
+
+    func testCookieStoreTimeoutAndLateReply() throws {
+        let saved = try register()
+        try addCookie("tr_direct")
+        let jar = viewer.dataStore.httpCookieStore
+        for reading in [true, false] {
+            var late: (() -> Void)?
+            viewer.cookieCleanup = CookieCleanup(limit: 0.1)
+            if reading {
+                viewer.cookieCleanup.read = { _, reply in late = { jar.getAllCookies(reply) } }
+            } else {
+                viewer.cookieCleanup.delete = { _, _, reply in late = reply }
+            }
+            viewer.list.showMessage(nil)
+            try viewer.applyEdit(old: saved, next: saved, change: .clear)
+            var replies = 0
+            viewer.leaveForQuit { replies += 1 }
+            wait("쿠키 한도", 1) { replies == 1 }
+            XCTAssertFalse(viewer.cleaningAccess)
+            XCTAssertEqual(viewer.list.message, Strings.cookiesUnconfirmed)
+            XCTAssertEqual(viewer.logoutResult(on: "127.0.0.1"), .unknown)
+            try XCTUnwrap(late)()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            XCTAssertEqual(replies, 1)
+            XCTAssertTrue(cookieNames().contains("tr_direct"))
+        }
     }
 }

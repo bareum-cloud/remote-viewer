@@ -1,11 +1,15 @@
 import Foundation
 
+enum LogoutResult {
+    case closed, unknown, absent
+}
+
 /// 페이지가 만든 세션 번호만 받아 둔다. 주소와 쿠키는 앱에서 연결별로 정한다.
 final class SessionLogout: NSObject, URLSessionTaskDelegate {
     static let observe = #"""
     (() => {
       const fetch = window.fetch, ids = new Set(), pending = new Set();
-      let leaving = false, uncertain = false;
+      let leaving = false, uncertain = false, opened = false;
       function track(work) {
         pending.add(work);
         work.finally(() => pending.delete(work));
@@ -24,8 +28,11 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
           if (!r.ok) return;
           if (r.redirected || r.url !== location.origin + '/api/offer') { uncertain = true; return; }
           const {sessionID} = await r.clone().json();
-          if (typeof sessionID === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(sessionID)) ids.add(sessionID);
-          else uncertain = true;
+          if (typeof sessionID === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(sessionID)) {
+            ids.add(sessionID);
+            opened = true;
+            window.webkit?.messageHandlers?.trvState?.postMessage({sessionOpened: true});
+          } else uncertain = true;
         }).catch(() => { uncertain = true; }));
         if (auth) track(response.then(() => {}, () => {}));
         if (retiring) response.then(r => { if (r.ok && !r.redirected) ids.delete(id); }, () => {});
@@ -34,7 +41,7 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
       window.bareumLeave = async () => {
         leaving = true;
         await Promise.all([...pending]);
-        return {ids: [...ids], uncertain};
+        return {ids: [...ids], uncertain, opened};
       };
     })();
     """#
@@ -46,7 +53,7 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 
-    static func send(ids: [String], origin: URL, cookies: [HTTPCookie], completion: @escaping (Bool) -> Void) -> URLSession {
+    static func send(ids: [String], origin: URL, cookies: [HTTPCookie], completion: @escaping (LogoutResult) -> Void) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
@@ -55,7 +62,7 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
         config.urlCache = nil
         let client = URLSession(configuration: config, delegate: SessionLogout(), delegateQueue: .main)
         let group = DispatchGroup()
-        var success = true
+        var result = LogoutResult.absent
         let host = HostAddress(origin: origin, code: nil).host
         let matching = cookies.filter {
             HostDefaults.matches($0, host: host) && (!$0.isSecure || origin.scheme == "https") && $0.path == "/"
@@ -70,11 +77,17 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
             request.setValue(String(origin.absoluteString.dropLast()), forHTTPHeaderField: "Origin")
             group.enter()
             client.dataTask(with: request) { _, response, error in
-                if error != nil || (response as? HTTPURLResponse)?.statusCode != 200 { success = false }
+                // 하나라도 확인하지 못하면 다른 번호의 성공으로 덮지 않는다.
+                let status = (response as? HTTPURLResponse)?.statusCode
+                switch error == nil ? status : nil {
+                case 200: if result != .unknown { result = .closed }
+                case 401, 404: break // 뷰어에서 세션 없음으로 취급한다.
+                default: result = .unknown
+                }
                 group.leave()
             }.resume()
         }
-        group.notify(queue: .main) { completion(success) }
+        group.notify(queue: .main) { completion(result) }
         return client
     }
 }

@@ -14,7 +14,7 @@ final class FakeHost {
 
     static let code = "Ab4c90"
 
-    enum DeleteReply { case ok, hold, denied, disconnect, redirect(URL) }
+    enum DeleteReply { case ok, hold, denied, missing, failure, disconnect, redirect(URL) }
     private let deleteReply: DeleteReply
     private var held: NWConnection?
     private let deletesOnExit: Bool
@@ -138,6 +138,8 @@ final class FakeHost {
         case ("DELETE", _):
             switch deleteReply {
             case .denied: status = "401 Unauthorized"
+            case .missing: status = "404 Not Found"
+            case .failure: status = "500 Internal Server Error"
             case .redirect(let url):
                 status = "307 Temporary Redirect"
                 extra = "Location: \(url.absoluteString)\r\n"

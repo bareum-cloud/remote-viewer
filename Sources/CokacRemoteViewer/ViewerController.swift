@@ -22,6 +22,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     private let capture: KeyCapture
     let dataStore: WKWebsiteDataStore // Bareum
+    private var logoutResults: [String: LogoutResult] = [:]
+    var cookieCleanup = CookieCleanup()
     var cleaningAccess = false // Bareum
     var afterAccessCleanup: (() -> Void)? // Bareum
     private let isThisMac: (String) -> Bool
@@ -264,6 +266,20 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
+    func logoutResult(on host: String) -> LogoutResult {
+        logoutResults[host] ?? .absent
+    }
+
+    func markLogoutUnknown(on host: String) {
+        logoutResults[host] = .unknown
+    }
+
+    // 새 화면이 아니라 실제 세션이 열린 때부터 새 결과를 기다린다.
+    func sessionOpened(_ session: RemoteSession) {
+        guard session === current else { return }
+        markLogoutUnknown(on: HostAddress(origin: session.origin, code: nil).host)
+    }
+
     func reload() {
         if let target { connect(target, fresh: true) }
     }
@@ -291,8 +307,10 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         Log.write("connection \(session.id): leaving")
 
         leaving.append(session)
-        session.leave(releasing: releases) { [weak self, unowned session] in
+        let host = HostAddress(origin: session.origin, code: nil).host
+        session.leave(releasing: releases) { [weak self, unowned session] result in
             guard let self else { return }
+            if let result { self.logoutResults[host] = result }
             Log.write("connection \(session.id): left")
             self.leaving.removeAll { $0 === session }
             guard self.leaving.isEmpty else { return }

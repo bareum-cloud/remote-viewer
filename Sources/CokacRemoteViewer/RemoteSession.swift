@@ -58,8 +58,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     private let keepCodeForRetry: Bool
     private var openSheets: [NSWindow] = []
     private var logoutClient: URLSession?
-    private(set) var logoutConfirmed = false
-    private var leaveCompletion: (() -> Void)?
+    private var leaveResult: LogoutResult? = .unknown
+    private var leaveCompletion: ((LogoutResult?) -> Void)?
 
     private var isCurrent: Bool { owner?.currentID == id }
 
@@ -151,12 +151,14 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// 키를 뗀 뒤 진행 중인 인증과 세션 생성을 기다리고, 삭제 응답까지 받은 뒤 화면을 떠난다.
     /// 응답이나 페이지가 멎어도 전체 대기 시간은 limit 안으로 제한한다.
-    func leave(releasing scripts: [String], limit: TimeInterval = 2, completion: @escaping () -> Void) {
+    func leave(releasing scripts: [String], limit: TimeInterval = 2, completion: @escaping (LogoutResult?) -> Void) {
         code = nil
         let hadPicture = remoteShowing
         remoteShowing = false
         loginShowing = false
         leaveCompletion = completion
+        // 창에서 떼어 낸 뒤에도 정리가 끝날 때까지 웹 화면의 처리를 중단하지 않는다.
+        if #available(macOS 14, *) { webView.configuration.preferences.inactiveSchedulingPolicy = .none }
         for sheet in openSheets { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
         openSheets.removeAll()
 
@@ -176,40 +178,47 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             guard case let .success(value) = result, let state = value as? [String: Any],
                   let ids = state["ids"] as? [String],
                   ids.allSatisfy({ $0.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil }) else {
-                return self.depart(confirmed: !self.pageArrived && !hadPicture)
+                return self.depart(self.pageArrived || hadPicture ? .unknown : nil)
             }
             let known = state["uncertain"] as? Bool == false
-            guard !ids.isEmpty else { return self.depart(confirmed: known && !hadPicture) }
+            guard !ids.isEmpty else {
+                // 로그인 화면만 열었다면 앞 세션의 결과를 유지한다.
+                if !known { return self.depart(.unknown) }
+                if state["opened"] as? Bool == true { return self.depart(.closed) }
+                return self.depart(hadPicture ? .unknown : nil)
+            }
             self.webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
                 guard let self, self.leaveCompletion != nil else { return }
-                self.logoutClient = SessionLogout.send(ids: ids, origin: self.origin, cookies: cookies) { [weak self] ok in
-                    self?.depart(confirmed: known && ok)
+                self.logoutClient = SessionLogout.send(ids: ids, origin: self.origin, cookies: cookies) { [weak self] result in
+                    self?.depart(known ? result : .unknown)
                 }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
             guard let self, self.leaveCompletion != nil else { return }
             Log.write("connection \(self.id): page did not leave in time, dropping it")
-            self.finishLeaving()
+            self.finishLeaving(timedOut: true)
         }
     }
 
-    private func depart(confirmed: Bool) {
+    private func depart(_ result: LogoutResult?) {
         guard leaveCompletion != nil else { return }
-        logoutConfirmed = confirmed
+        leaveResult = result
         webView.load(URLRequest(url: Self.blank))
     }
 
     private static let blank = URL(string: "about:blank")!
 
-    private func finishLeaving() {
+    private func finishLeaving(timedOut: Bool = false) {
         guard let done = leaveCompletion else { return }
         leaveCompletion = nil
         logoutClient?.invalidateAndCancel()
         logoutClient = nil
         webView.navigationDelegate = nil
         webView.stopLoading()
-        done()
+        // 응답이 오지 않아도 기존 페이지는 내린다. 빈 화면을 기다리며 한도를 넘기지 않는다.
+        if timedOut && webView.url != Self.blank { webView.load(URLRequest(url: Self.blank)) }
+        done(leaveResult)
     }
 
     // MARK: - Page bridge
@@ -226,6 +235,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard isCurrent else { return }
         switch name {
         case PageBridge.stateHandler:
+            if body["sessionOpened"] as? Bool == true {
+                owner?.sessionOpened(self)
+                return
+            }
             let wasLogin = loginShowing
             let generation = body["generation"] as? Int ?? 0
             let showing = body["remote"] as? Bool == true
@@ -261,7 +274,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     func refreshLoginHelp() {
         guard isCurrent, loginShowing, let serverName = owner?.currentName else { return }
         webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName),
-                                                                    "remotePort": HostDefaults.remotePort,
+                                                                    "remotePort": HostDefaults.defaultPort,
                                                                     "lanPorts": HostDefaults.lanPorts],
                                     in: nil, in: .defaultClient, completionHandler: nil)
     }

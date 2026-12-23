@@ -48,7 +48,7 @@ enum Strings {
     static let window = text("윈도우", "Window")
     static let minimize = text("최소화", "Minimize")
     static let nameHint = text("비워 두면 주소를 이름으로 씁니다", "Leave blank to use the address as the name")
-    static let addressHint = text("remote.example 또는 100.x.y.z:\(HostDefaults.remotePort)", "remote.example or 100.x.y.z:\(HostDefaults.remotePort)")
+    static let addressHint = text("remote.example 또는 100.x.y.z:\(HostDefaults.defaultPort)", "remote.example or 100.x.y.z:\(HostDefaults.defaultPort)")
     static let name = text("이름", "Name")
     static let address = text("주소", "Address")
     static let kind = text("종류", "Type")
@@ -64,7 +64,7 @@ enum Strings {
     static let offlineHelp = text("서버가 연결을 받지 않거나 응답하지 않았습니다.", "The server refused the connection or did not respond.")
     static let unknown = text("확인 못 함", "Unknown")
     static let invalidProbeAddress = text("서버 주소를 읽지 못했습니다.", "The server address could not be read.")
-    static let badAddress = text("주소를 알아보지 못했습니다. remote.example 이나 100.x.y.z:\(HostDefaults.remotePort) 처럼 적어 주세요.", "Check the address. Use a name such as remote.example or an address such as 100.x.y.z:\(HostDefaults.remotePort).")
+    static let badAddress = text("주소를 알아보지 못했습니다. remote.example 이나 100.x.y.z:\(HostDefaults.defaultPort) 처럼 적어 주세요.", "Check the address. Use a name such as remote.example or an address such as 100.x.y.z:\(HostDefaults.defaultPort).")
     static let timedOut = text("응답이 없습니다. 그 컴퓨터가 켜져 있는지, Tailscale 이 연결되어 있는지 확인해 주세요.", "No response. Check that the computer is on and Tailscale is connected.")
     static let hostNotFound = text("그 이름의 컴퓨터를 찾지 못했습니다. 주소와 Tailscale 연결을 확인해 주세요.", "Could not find a computer with that name. Check the address and Tailscale connection.")
     static let hostNotListening = text("컴퓨터에는 닿았지만 TailRemote 가 받지 않습니다. 실행 중인지, 포트가 맞는지 확인해 주세요.", "The computer was reached, but TailRemote refused the connection. Check that it is running and that the port is correct.")
@@ -224,6 +224,8 @@ extension Strings {
     static let confirmAccessRemoval = text("기존 액세스 키와 로그인 쿠키를 지울까요?", "Remove the previous access key and sign-in cookie?")
     static let logoutUnconfirmed = text("이 컴퓨터의 로그인은 지웠습니다. 원격 쪽 연결은 스스로 끊길 때까지 남을 수 있습니다",
                                         "Sign-in was cleared on this computer. The remote connection may remain until it times out.")
+    static let cookiesUnconfirmed = text("로그인 쿠키를 지웠는지 확인하지 못했습니다. 이 컴퓨터의 로그인과 원격 연결이 남아 있을 수 있습니다.",
+                                         "Could not confirm removal of sign-in cookies. Local sign-in and the remote connection may remain active.")
     static let keyMayRemain = text("서버를 지웠습니다. 액세스 키가 키체인에 남아 있을 수 있습니다.",
                                    "The server was removed. Its access key may remain in the keychain.")
     static let logoutHelp = text("이 호스트에 연결되어 있으면 먼저 끊습니다. 기존 액세스 키와 로그인 쿠키를 지우면 같은 호스트의 다른 포트 서버도 함께 로그아웃됩니다.",

@@ -4,7 +4,8 @@ import SystemConfiguration
 
 enum HostDefaults {
     static let originalPort = 7443
-    static let remotePort = 7453
+    static let remotePorts = [originalPort, 7453]
+    static let defaultPort = originalPort
     static let lanPorts = [7444, 7454]
     static let lanPortsText = lanPorts.map(String.init).joined(separator: ", ")
     static let loginCookies: Set<String> = ["tr_direct", "__Host-bareum-remote", "bareum-remote-lan"]
@@ -33,7 +34,7 @@ struct HostAddress: Equatable {
     }
 
     /// 스킴을 적으면 그대로 연다. 생략하면 두 앱의 LAN 포트만 HTTP로 연다.
-    static func parse(_ raw: String, defaultPort: Int = HostDefaults.remotePort) -> HostAddress? {
+    static func parse(_ raw: String, defaultPort: Int = HostDefaults.defaultPort) -> HostAddress? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         let hasScheme = text.contains("://")

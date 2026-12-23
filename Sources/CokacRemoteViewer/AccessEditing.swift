@@ -54,25 +54,48 @@ extension ViewerController {
     private func clearLogin(on host: String, keyMayRemain: Bool) {
         cleaningAccess = true
         if let current, HostAddress.parse(current.origin.absoluteString)?.host == host { disconnect() }
-        let sessions = leaving.filter { HostAddress(origin: $0.origin, code: nil).host == host }
         afterLeaving { [self] in
-            let jar = dataStore.httpCookieStore
-            jar.getAllCookies { cookies in
-                let pending = DispatchGroup()
-                for cookie in cookies where HostDefaults.matches(cookie, host: host) {
-                    pending.enter()
-                    jar.delete(cookie) { pending.leave() }
+            cookieCleanup.clear(dataStore.httpCookieStore, host: host) { [self] cleared in
+                cleaningAccess = false
+                var warnings: [String] = []
+                if !cleared {
+                    markLogoutUnknown(on: host)
+                    warnings.append(Strings.cookiesUnconfirmed)
+                } else if logoutResult(on: host) == .unknown {
+                    warnings.append(Strings.logoutUnconfirmed)
                 }
-                pending.notify(queue: .main) {
-                    self.cleaningAccess = false
-                    var warnings: [String] = []
-                    if sessions.contains(where: { !$0.logoutConfirmed }) { warnings.append(Strings.logoutUnconfirmed) }
-                    if keyMayRemain { warnings.append(Strings.keyMayRemain) }
-                    if !warnings.isEmpty { self.tell(warnings.joined(separator: "\n")) }
-                    self.afterAccessCleanup?()
-                    self.afterAccessCleanup = nil
-                }
+                if keyMayRemain { warnings.append(Strings.keyMayRemain) }
+                if !warnings.isEmpty { tell(warnings.joined(separator: "\n")) }
+                let done = afterAccessCleanup
+                afterAccessCleanup = nil
+                done?()
             }
+        }
+    }
+}
+
+/// 조회와 모든 삭제에 한도를 한 번만 건다. 늦은 조회로 새 로그인의 쿠키를 지우지 않는다.
+struct CookieCleanup {
+    var limit: TimeInterval = 2
+    var read: (WKHTTPCookieStore, @escaping ([HTTPCookie]) -> Void) -> Void = { $0.getAllCookies($1) }
+    var delete: (WKHTTPCookieStore, HTTPCookie, @escaping () -> Void) -> Void = { $0.delete($1, completionHandler: $2) }
+
+    func clear(_ jar: WKHTTPCookieStore, host: String, completion: @escaping (Bool) -> Void) {
+        var pending: ((Bool) -> Void)? = completion
+        func finish(_ cleared: Bool) {
+            let done = pending
+            pending = nil
+            done?(cleared)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { finish(false) }
+        read(jar) { cookies in
+            guard pending != nil else { return }
+            let group = DispatchGroup()
+            for cookie in cookies where HostDefaults.matches(cookie, host: host) {
+                group.enter()
+                delete(jar, cookie) { group.leave() }
+            }
+            group.notify(queue: .main) { finish(true) }
         }
     }
 }

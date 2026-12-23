@@ -5,7 +5,7 @@ final class HostAddressTests: XCTestCase {
     private func origin(_ text: String) -> String? { HostAddress.parse(text)?.originText }
 
     func testSchemeAndPort() {
-        XCTAssertEqual(origin("my-mac.example.ts.net"), "https://my-mac.example.ts.net:7453/")
+        XCTAssertEqual(origin("my-mac.example.ts.net"), "https://my-mac.example.ts.net:7443/")
         XCTAssertEqual(origin("My-Mac.example.ts.net:9000"), "https://my-mac.example.ts.net:9000/")
         XCTAssertEqual(origin("192.0.2.7:7444"), "http://192.0.2.7:7444/")
         XCTAssertEqual(origin("192.0.2.7:7443"), "https://192.0.2.7:7443/")
@@ -15,7 +15,7 @@ final class HostAddressTests: XCTestCase {
         XCTAssertEqual(origin("http://192.0.2.7"), "http://192.0.2.7/")
         XCTAssertEqual(origin("https://192.0.2.7:7444"), "https://192.0.2.7:7444/")
         XCTAssertEqual(origin("  my-mac:7443/  "), "https://my-mac:7443/")
-        XCTAssertEqual(origin("2001:db8::7"), "https://[2001:db8::7]:7453/")
+        XCTAssertEqual(origin("2001:db8::7"), "https://[2001:db8::7]:7443/")
         XCTAssertEqual(origin("[2001:db8::7]:7444"), "http://[2001:db8::7]:7444/")
         for bad in ["", "   ", "ftp://my-mac", "file:///etc/hosts", "https://", "my-mac:0", "my-mac:70000", "두 낱말 주소"] {
             XCTAssertNil(origin(bad), bad)
