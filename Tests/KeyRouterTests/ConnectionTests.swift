@@ -721,3 +721,29 @@ extension ConnectionTests {
         XCTAssertEqual(viewer.store.server(id: saved.id), saved)
     }
 }
+
+extension ConnectionTests {
+    func testEditedLinkRetriesOnRegisteredAddressAndLeavesNoCodeOnDisk() throws {
+        let saved = try register()
+        try viewer.codes.put(AccessCode("wrong"), for: saved)
+        viewer.connect(server: saved)
+        wait("키 수정") { self.viewer.window.attachedSheet != nil }
+        let sheet = try XCTUnwrap(viewer.window.attachedSheet)
+        func allViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(allViews) }
+        let views = allViews(try XCTUnwrap(sheet.contentView))
+        let field = try XCTUnwrap(views.compactMap { $0 as? NSSecureTextField }.first)
+        XCTAssertTrue(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == Strings.accessRejected })
+        XCTAssertTrue(sheet.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("https://other.example/t/" + FakeHost.code, replacementRange: editor.selectedRange())
+        XCTAssertTrue(field.stringValue == FakeHost.code)
+        let button = try XCTUnwrap(views.compactMap { $0 as? NSButton }.first { $0.title == Strings.save })
+        button.performClick(nil)
+        wait("저장한 주소에 다시 로그인") { self.viewer.current?.remoteShowing == true }
+        XCTAssertEqual(viewer.current?.origin, host.origin)
+        XCTAssertTrue(try viewer.codes.get(saved)?.rejected == false)
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.count, 2)
+        XCTAssertFalse(try String(contentsOf: viewer.store.file).contains(FakeHost.code))
+    }
+}
