@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     deinit { signalSources.forEach { $0.cancel() } }
 
     @objc private func showAbout(_ sender: Any?) { // Bareum
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: NSAttributedString(string: Strings.upstreamCredit)])
+        NSApp.orderFrontStandardAboutPanel(sender) // Bareum
     }
 
     private func buildMenu(_ viewer: ViewerController) {

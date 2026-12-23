@@ -27,8 +27,13 @@ cd remote-viewer
 
 This makes `build/Bareum Remote Viewer.app`. If upgrading, quit the earlier app and move
 `Bareum Remote.app` out of Applications before copying the new app there. To return to 1.1.0,
-quit the new app and restore the matching `servers.before-1.2-*.json` copy as `servers.json`
-before opening the earlier app.
+quit both apps and run this from the repository before opening the earlier app. It saves the current list
+as `servers.1.2-*.json` and replaces `auto` with `control-option-space` in the active list.
+
+```sh
+swift scripts/rollback-list.swift "${HOME}/Library/Application Support/BareumRemote/servers.json"
+```
+
 
 The build is signed ad hoc, so macOS treats every new build as a different app. After you rebuild, turn the
 Accessibility permission off and on again. To avoid that, sign with a certificate of your own:

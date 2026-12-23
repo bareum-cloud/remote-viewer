@@ -68,6 +68,7 @@ enum Strings {
     static let timedOut = text("응답이 없습니다. 그 컴퓨터가 켜져 있는지, Tailscale 이 연결되어 있는지 확인해 주세요.", "No response. Check that the computer is on and Tailscale is connected.")
     static let hostNotFound = text("그 이름의 컴퓨터를 찾지 못했습니다. 주소와 Tailscale 연결을 확인해 주세요.", "Could not find a computer with that name. Check the address and Tailscale connection.")
     static let hostNotListening = text("컴퓨터에는 닿았지만 TailRemote 가 받지 않습니다. 실행 중인지, 포트가 맞는지 확인해 주세요.", "The computer was reached, but TailRemote refused the connection. Check that it is running and that the port is correct.")
+    static let blockedHTTP = text("macOS가 이 HTTP 주소의 상태 조회를 차단했습니다.", "macOS blocked the status check over HTTP.")
     static let noNetwork = text("이 Mac 이 네트워크에 연결되어 있지 않습니다.", "This Mac is offline.")
     static let networkLost = text("연결이 도중에 끊어졌습니다.", "The network connection was lost.")
     static let tlsFailed = text("보안 연결(https)을 맺지 못했습니다. Direct 주소라면 http:// 를 붙이거나 포트 7444 로 적어 주세요.", "Could not establish an HTTPS connection. For a Direct address, use http:// or port 7444.")

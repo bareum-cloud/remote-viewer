@@ -77,4 +77,12 @@ final class ServerProbeTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.06))
         XCTAssertEqual(replies.count, stoppedAt)
     }
+
+    func testUnknownReasons() {
+        for (code, reason) in [(NSURLErrorCannotFindHost, Strings.hostNotFound),
+                               (NSURLErrorNotConnectedToInternet, Strings.noNetwork),
+                               (NSURLErrorServerCertificateUntrusted, Strings.tlsFailed)] {
+            XCTAssertEqual(ServerProbeBadge.make(.unknownNetwork(code)).toolTip, reason)
+        }
+    }
 }

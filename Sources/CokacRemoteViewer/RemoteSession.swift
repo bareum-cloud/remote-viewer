@@ -397,9 +397,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         owner?.session(self, failed: Self.explain(nsError))
     }
 
-    private static func explain(_ error: NSError) -> String {
-        guard error.domain == NSURLErrorDomain else { return "페이지를 열지 못했습니다(오류 \(error.code))." }
+    static func explain(_ error: NSError) -> String {
+        guard error.domain == NSURLErrorDomain else { return Strings.pageError(error.code) } // Bareum
         switch error.code {
+        case NSURLErrorAppTransportSecurityRequiresSecureConnection: return Strings.blockedHTTP // Bareum
         case NSURLErrorTimedOut: return Strings.timedOut // Bareum
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return Strings.hostNotFound // Bareum
         case NSURLErrorCannotConnectToHost: return Strings.hostNotListening // Bareum
@@ -409,7 +410,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
              NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot,
              NSURLErrorServerCertificateNotYetValid:
             return Strings.tlsFailed // Bareum
-        default: return "연결하지 못했습니다(오류 \(error.code))."
+        default: return Strings.connectionError(error.code) // Bareum
         }
     }
 

@@ -532,7 +532,7 @@ final class ConnectionTests: XCTestCase {
 
     private func retryFromList() throws {
         func retryButton(in view: NSView) -> NSButton? {
-            if let button = view as? NSButton, button.title == "다시 시도" { return button }
+            if let button = view as? NSButton, button.title == Strings.retry { return button }
             return view.subviews.lazy.compactMap(retryButton).first
         }
         let button = try XCTUnwrap(retryButton(in: viewer.list))

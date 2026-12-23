@@ -25,7 +25,13 @@ cd remote-viewer
 
 `build/Bareum Remote Viewer.app`이 만들어집니다. 업그레이드할 때는 앞 앱을 종료하고
 `Bareum Remote.app`을 응용 프로그램 폴더 밖으로 옮긴 뒤 새 앱을 넣으세요. 1.1.0으로 돌아가려면
-새 앱을 종료하고 앞 앱을 열기 전에 `servers.before-1.2-*.json` 사본을 `servers.json`으로 복원하세요.
+두 앱을 모두 종료하고 저장소에서 아래 명령을 실행한 뒤 앞 앱을 엽니다. 현재 목록은
+`servers.1.2-*.json`으로 보관하고 사용 중인 목록의 `auto`를 `control-option-space`로 바꿉니다.
+
+```sh
+swift scripts/rollback-list.swift "${HOME}/Library/Application Support/BareumRemote/servers.json"
+```
+
 앱은 Mac의 언어 설정에 따라 한국어 또는 영어로 표시됩니다.
 
 임시 서명으로 만들기 때문에 macOS 는 새로 빌드한 앱을 다른 앱으로 봅니다. 다시 빌드한 뒤에는 손쉬운 사용 권한을

@@ -14,7 +14,7 @@ enum ServerProbeBadge {
             title = Strings.unknown; color = .systemOrange; help = Strings.probeHTTP(code) // Bareum
         case let .unknownNetwork(code):
             title = Strings.unknown; color = .systemOrange // Bareum
-            help = URLError(.init(rawValue: code)).localizedDescription
+            help = RemoteSession.explain(NSError(domain: NSURLErrorDomain, code: code))
         case .invalidAddress:
             title = Strings.unknown; color = .systemOrange; help = Strings.invalidProbeAddress // Bareum
         }
