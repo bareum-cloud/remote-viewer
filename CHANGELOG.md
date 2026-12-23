@@ -4,6 +4,15 @@ Changes made in Bareum Remote to the original, [kstost/cokactail-viewer](https:/
 Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
+## 1.1.0 (build 12) – 2026-12-23
+
+- The TailRemote sign-in form shows where to find the six-character access code and accepts the full
+  LAN / VPN address as a paste.
+- The app requests Local Network access when it first shows the server list. If the connection stays
+  in its initial state for five seconds after accepting the host's first answer, the connection screen
+  points to Local Network settings and Reload.
+- The About window shows the original copyright, license and source URL.
+
 ## 1.1.0 (build 11) – 2026-12-23
 
 The first version of Bareum Remote. Based on the original at commit

@@ -47,6 +47,7 @@ if grep -q '<string>@' "$staged/Contents/Info.plist"; then
     exit 1
 fi
 cp Packaging/AppIcon.icns "$staged/Contents/Resources/"
+cp Packaging/Credits.html "$staged/Contents/Resources/"
 # 앱의 모든 사본에 라이선스를 넣는다(AGPL-3.0).
 cp LICENSE "$staged/Contents/Resources/"
 

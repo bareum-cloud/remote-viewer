@@ -42,11 +42,12 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 
 | Host | What it asks for | Where to find it |
 |---|---|---|
-| TailRemote, **LAN / VPN** address | A 6-character access code (the page says "Access token") | The end of the address TailRemote shows on that computer. In `http://192.0.2.10:7444/t/ABC123` it is `ABC123` |
+| TailRemote, **LAN / VPN** address | A 6-character access code. The sign-in form shows 「[server name]의 접속 코드 6자를 넣어 주세요」 | The last six characters of the LAN / VPN address in the TailRemote window on the computer you want to control |
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-You can also paste the whole LAN / VPN address, code included. The app then signs in for you.
+You can paste the whole LAN / VPN address into the sign-in field and the app fills in just the code. If you
+paste it into the address field on the server list and choose **연결** (Connect), the app submits the code for you.
 
 ### Addresses
 
@@ -68,7 +69,10 @@ The app refuses to connect to the Mac it runs on, because every key would come b
   screen, move the pointer to the top edge.
 - **연결 끊기** (Disconnect) in the toolbar returns to the server list.
 - **`⌃⌥⇧⌘⎋`** (Control + Option + Shift + Command + Escape) gives the keyboard back to your Mac and hides the app.
-- If the picture seems frozen, choose **보기 → 영상 다시 표시** (View → Show video again).
+- If the connection screen says 「연결이 시작되지 않았습니다」 (The connection did not start), allow Local Network
+  access if prompted or check **System Settings → Privacy & Security → Local Network**. Then click
+  **새로고침** (Reload) in the toolbar.
+- If the picture freezes after connecting, choose **보기 → 영상 다시 표시** (View → Show video again).
 - **Caps Lock** switches between Korean and English on the remote computer. Choose the key it sends for each
   server; it must match the input source shortcut set on that computer.
 
@@ -79,7 +83,7 @@ In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `�
 | Permission | Why |
 |---|---|
 | **Accessibility** (손쉬운 사용) | macOS handles shortcuts such as `⌘Tab` before any app sees them. Only an app with this permission can take them first. Without it the app shows the server list but does not connect |
-| **Local Network** (로컬 네트워크) | macOS 15 and later may ask for this when the computer is on your own network. Allow it, so that the app can find and reach that computer. The app does not look for other devices |
+| **Local Network** (로컬 네트워크) | The app requests this the first time it shows the server list after launch. If macOS 15 or later prompts you, allow access to connect to computers on your local network. You can change it in System Settings → Privacy & Security → Local Network |
 
 Both are in System Settings → Privacy & Security.
 
