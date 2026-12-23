@@ -67,6 +67,11 @@ final class KeyCapture: @unchecked Sendable {
         set { router.languageKey = newValue }
     }
 
+    var hostSupportsCapsLock: Bool { // Bareum
+        get { router.hostSupportsCapsLock } // Bareum
+        set { router.hostSupportsCapsLock = newValue } // Bareum
+    } // Bareum
+
     private var router = KeyRouter()
     private lazy var capsLockCapture = simulated ? nil : CapsLockCapture() // Bareum
     /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).

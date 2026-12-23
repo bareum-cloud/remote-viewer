@@ -75,7 +75,7 @@ final class LanguageKeyTests: XCTestCase {
             // 기록에는 사람이 직접 누른 Control+Space 가 한 번 있다.
             let typed = key == .controlSpace ? 1 : 0
             let presses = sent.filter { sentKey in
-                sentKey.code == last && sentKey.down && (key != .controlOptionSpace || sentKey.modifiers == "ctrl+alt")
+                sentKey.code == last && sentKey.down && ((key != .controlOptionSpace && key != .auto) || sentKey.modifiers == "ctrl+alt")
             }
             XCTAssertEqual(presses.count, 15 + typed, "\(key)")
             if key != .capsLock {
@@ -136,8 +136,22 @@ final class LanguageKeyTests: XCTestCase {
             capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [.capsLock])
             XCTAssertEqual(sent.map(\.description), want)
         }
-        XCTAssertEqual(Server.Kind.mac.defaultLanguageKey, .controlOptionSpace)
+        XCTAssertEqual(Server.Kind.mac.defaultLanguageKey, .auto)
         XCTAssertEqual(Server.Kind.windows.defaultLanguageKey, .lang1)
+    }
+
+    func testAutoUsesOnlyTheCurrentHostsKnownCapability() {
+        let automatic = capture(.auto)
+        automatic.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
+        XCTAssertEqual(sent.filter { $0.down }.map(\.code), ["ControlLeft", "AltLeft", "Space"])
+        sent = []
+        automatic.hostSupportsCapsLock = true
+        automatic.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
+        XCTAssertEqual(sent.map(\.description), ["+CapsLock[]", "-CapsLock[]"])
+        sent = []
+        automatic.hostSupportsCapsLock = false
+        automatic.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [])
+        XCTAssertEqual(sent.filter { $0.down }.map(\.code), ["ControlLeft", "AltLeft", "Space"])
     }
 
     /// 길게 누른 뒤 이 Mac 의 Caps 가 켜진 채로 남아도 원격에 대문자가 찍히지 않는다.

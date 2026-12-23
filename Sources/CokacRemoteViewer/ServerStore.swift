@@ -7,7 +7,7 @@ struct Server: Codable, Equatable, Identifiable {
         case mac, windows
 
         var label: String { self == .mac ? "Mac" : "Windows" }
-        var defaultLanguageKey: LanguageKey { self == .mac ? .controlOptionSpace : .lang1 }
+        var defaultLanguageKey: LanguageKey { self == .mac ? .auto : .lang1 } // Bareum
     }
 
     var id = UUID()
@@ -26,13 +26,17 @@ struct Server: Codable, Equatable, Identifiable {
     }
 
     /// 손으로 만든 파일도 읽는다: 이름과 주소만 있으면 나머지는 기본값이다.
-    init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws { // Bareum
+        try self.init(from: decoder, legacyList: false) // Bareum
+    } // Bareum
+
+    fileprivate init(from decoder: Decoder, legacyList: Bool) throws { // Bareum
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = try box.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         name = try box.decode(String.self, forKey: .name)
         address = try box.decode(String.self, forKey: .address)
         kind = try box.decodeIfPresent(Kind.self, forKey: .kind) ?? .mac
-        languageKey = try box.decodeIfPresent(LanguageKey.self, forKey: .languageKey) ?? kind.defaultLanguageKey
+        languageKey = try box.decodeIfPresent(LanguageKey.self, forKey: .languageKey) ?? (legacyList && kind == .mac ? .controlOptionSpace : kind.defaultLanguageKey) // Bareum
         pinned = try box.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
         // 코드가 든 주소를 적어 두었으면 읽는 자리에서 뗀다.
         if let parsed = HostAddress.parse(address) { address = parsed.originText }
@@ -56,12 +60,17 @@ final class ServerStore {
     private struct Contents: Codable {
         var servers: [Server] = []
         var recent: [String] = []
+        var formatVersion: Int? = ServerListMigration.version // Bareum
 
         init() {}
 
         init(from decoder: Decoder) throws {
             let box = try decoder.container(keyedBy: CodingKeys.self)
-            servers = try box.decode([Server].self, forKey: .servers)
+            formatVersion = try box.decodeIfPresent(Int.self, forKey: .formatVersion) // Bareum
+            var rows = try box.nestedUnkeyedContainer(forKey: .servers) // Bareum
+            while !rows.isAtEnd { // Bareum
+                servers.append(try Server(from: rows.superDecoder(), legacyList: formatVersion == nil)) // Bareum
+            } // Bareum
             recent = (try box.decodeIfPresent([String].self, forKey: .recent) ?? [])
                 .compactMap { HostAddress.parse($0)?.originText }
         }
@@ -73,6 +82,7 @@ final class ServerStore {
     var onChange: (() -> Void)?
     /// 깨진 파일을 옆으로 옮겼으면 그 이름. 화면이 한 번 알린다.
     private(set) var setAside: String?
+    private(set) var migrationFailed = false // Bareum
     private var contents = Contents()
     private var locked = false
 
@@ -162,12 +172,32 @@ final class ServerStore {
             moveAside()
             return
         }
+        if contents.formatVersion == nil { migrateLegacyList(); return } // Bareum
         // 손으로 넣은 파일의 권한과 주소에 든 코드를 여기서 바로잡는다.
         do {
             if try encoded(contents) != data { try write(contents) }
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         } catch {
             Log.write("server list not tidied: \((error as NSError).domain) \((error as NSError).code)")
+        }
+    }
+
+    private func migrateLegacyList() { // Bareum
+        do {
+            var backup = contents
+            for index in backup.servers.indices where HostAddress.parse(backup.servers[index].address) == nil {
+                backup.servers[index].address = ""
+            }
+            try write(backup, to: ServerListMigration.backupURL(nextTo: file))
+            var next = contents
+            next.servers = ServerListMigration.upgrade(next.servers)
+            next.formatVersion = ServerListMigration.version
+            try write(next)
+            contents = next
+        } catch {
+            locked = true
+            migrationFailed = true
+            Log.write("server list migration not saved: \((error as NSError).domain) \((error as NSError).code)")
         }
     }
 
@@ -195,7 +225,7 @@ final class ServerStore {
     }
 
     /// 처음부터 0600 인 새 파일에 다 쓴 뒤 이름을 바꾼다. 중간에 꺼져도 옛 파일이 온전하다.
-    private func write(_ contents: Contents) throws {
+    private func write(_ contents: Contents, to destination: URL? = nil) throws { // Bareum
         let folder = file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -207,7 +237,7 @@ final class ServerStore {
             try handle.write(contentsOf: encoded(contents))
             try handle.synchronize()
             try handle.close()
-            guard rename(temporary.path, file.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+            guard rename(temporary.path, (destination ?? file).path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) } // Bareum
         } catch {
             unlink(temporary.path)
             throw error

@@ -79,6 +79,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         if let name = store.setAside {
             list.showMessage("서버 목록 파일을 읽지 못해 「\(name)」(으)로 옮겨 두고 빈 목록으로 시작합니다.")
         }
+        if store.migrationFailed { list.showMessage(ServerStore.Problem.cannotSave.localizedDescription) } // Bareum
         refresh()
 
         let center = NotificationCenter.default
@@ -235,6 +236,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         session.webView.autoresizingMask = [.width, .height]
         window.contentView!.addSubview(session.webView)
         capture.languageKey = target.languageKey
+        capture.hostSupportsCapsLock = false // Bareum
         Log.write("connection \(session.id): \(target.origin.host ?? "?")")
         showScreen()
 

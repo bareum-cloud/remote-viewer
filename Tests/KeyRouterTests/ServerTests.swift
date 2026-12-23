@@ -157,9 +157,49 @@ final class ServerStoreTests: XCTestCase {
         let store = ServerStore(file: file)
         XCTAssertEqual(store.servers.map(\.name), ["나", "가"])
         XCTAssertEqual(store.servers.map(\.address), ["https://b.example:7443/", "http://192.0.2.7:7444/"])
-        XCTAssertEqual(store.servers.map(\.languageKey), [.lang1, .controlOptionSpace])
+        XCTAssertEqual(store.servers.map(\.languageKey), [.lang1, .auto])
         XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("SECRET"))
         XCTAssertEqual(try mode(), 0o600)
+    }
+
+    func testLegacyMappingOnceWithPrivateSanitizedBackup() throws {
+        let keys = [LanguageKey.controlOptionSpace, .controlSpace, .lang1, .capsLock]
+        let kinds = Server.Kind.allCases
+        let rows = kinds.flatMap { kind in keys.map { key in
+            ["name": "\(kind)-\(key)", "kind": kind.rawValue, "languageKey": key.rawValue,
+             "address": "http://\(kind)-\(key.rawValue).example/t/EXAMPLE"]
+        } }
+        let raw = try JSONSerialization.data(withJSONObject: ["servers": rows, "recent": ["http://recent.example/?token=EXAMPLE"]])
+        try raw.write(to: file)
+        let first = ServerStore(file: file)
+        XCTAssertEqual(first.servers.map(\.languageKey), [.auto, .controlSpace, .lang1, .capsLock] + keys)
+        let backup = try XCTUnwrap(try names().first { $0.hasPrefix("servers.before-1.2-") })
+        let backupURL = folder.appendingPathComponent(backup)
+        let sanitized = try Data(contentsOf: backupURL)
+        XCTAssertFalse(String(decoding: sanitized, as: UTF8.self).contains("EXAMPLE"))
+        XCTAssertFalse(String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("EXAMPLE"))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: backupURL.path)[.posixPermissions] as? Int, 0o600)
+        let old = try JSONSerialization.jsonObject(with: sanitized) as? [String: Any]
+        XCTAssertNil(old?["formatVersion"])
+        XCTAssertEqual((old?["servers"] as? [[String: Any]])?.compactMap { $0["languageKey"] as? String },
+                       (keys + keys).map(\.rawValue))
+        var changed = try XCTUnwrap(first.servers.first)
+        changed.languageKey = .controlOptionSpace
+        try first.save(changed)
+        let second = ServerStore(file: file)
+        XCTAssertEqual(second.servers.map(\.languageKey), keys + keys)
+        XCTAssertEqual(try names(), [backup, "servers.json"])
+    }
+
+    func testUnwritableBackupLeavesLegacyFileUnchanged() throws {
+        let original = Data(#"{"servers":[{"name":"Mac","address":"mac.example","languageKey":"control-option-space"}]}"#.utf8)
+        try original.write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        let store = ServerStore(file: file)
+        XCTAssertEqual(store.servers.first?.languageKey, .controlOptionSpace)
+        XCTAssertThrowsError(try store.save(XCTUnwrap(store.servers.first)))
+        XCTAssertEqual(try Data(contentsOf: file), original)
     }
 
     func testFailedSaveKeepsTheList() throws {

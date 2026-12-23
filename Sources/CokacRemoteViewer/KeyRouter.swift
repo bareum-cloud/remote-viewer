@@ -1,5 +1,6 @@
 /// 한/영 전환으로 원격에 보낼 것. 서버마다 정한다.
 enum LanguageKey: String, Codable, CaseIterable {
+    case auto // Bareum
     case controlOptionSpace = "control-option-space"
     case controlSpace = "control-space"
     case lang1
@@ -7,17 +8,18 @@ enum LanguageKey: String, Codable, CaseIterable {
 
     var label: String {
         switch self {
+        case .auto: return "Caps Lock" // Bareum
         case .controlOptionSpace: return "Control + Option + Space"
         case .controlSpace: return "Control + Space"
         case .lang1: return "한/영 키 (Lang1)"
-        case .capsLock: return "그대로 Caps Lock"
+        case .capsLock: return "Caps Lock 신호 그대로" // Bareum
         }
     }
 
     /// 누르는 차례대로의 키 코드. 뗄 때는 거꾸로다.
     var keyCodes: [Int64] {
         switch self {
-        case .controlOptionSpace: return [59, 58, 49]
+        case .auto, .controlOptionSpace: return [59, 58, 49] // Bareum
         case .controlSpace: return [59, 49]
         case .lang1: return [104]
         case .capsLock: return [57]
@@ -94,6 +96,7 @@ struct KeyRouter {
     /// Keys whose press was eaten without forwarding: their repeats and release are eaten too.
     private(set) var swallowedDown = Set<Int64>()
     var languageKey = LanguageKey.controlOptionSpace
+    var hostSupportsCapsLock = false // Bareum
 
     mutating func setArmed(_ value: Bool) {
         armed = value
@@ -173,8 +176,9 @@ struct KeyRouter {
             forwards.append(Forward(entry: entry, down: down, isRepeat: false, flags: now))
         }
         for keyCode in held { send(keyCode, down: false) }
-        for keyCode in languageKey.keyCodes { send(keyCode, down: true) }
-        for keyCode in languageKey.keyCodes.reversed() { send(keyCode, down: false) }
+        let codes = languageKey.resolved(hostSupportsCapsLock: hostSupportsCapsLock).keyCodes // Bareum
+        for keyCode in codes { send(keyCode, down: true) } // Bareum
+        for keyCode in codes.reversed() { send(keyCode, down: false) } // Bareum
         for keyCode in held { send(keyCode, down: true) }
         return Outcome(consume: true, forwards: forwards)
     }

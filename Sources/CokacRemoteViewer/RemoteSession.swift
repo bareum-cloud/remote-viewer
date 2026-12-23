@@ -41,6 +41,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     private(set) var remoteShowing = false
     private(set) var inputGeneration = 0
+    private(set) var hostSupportsCapsLock = false // Bareum
     /// The host's sign-in form is on screen (reported by the page bridge).
     private(set) var loginShowing = false
     /// 첫 화면이 왔다. 그 전에는 빈 웹 화면 대신 「연결하는 중」을 보인다.
@@ -100,6 +101,13 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     // MARK: - 들어가기 · 떠나기
+
+    /// 인증된 상태 응답을 읽는 쪽에서 지원 여부를 넘긴다. 응답 필드 형식은 호스트 쪽과 함께 정한다.
+    func readAuthenticatedCapsLockSupport(_ supported: Bool?) { // Bareum
+        guard isCurrent else { return } // Bareum
+        hostSupportsCapsLock = supported == true // Bareum
+        capture.hostSupportsCapsLock = hostSupportsCapsLock // Bareum
+    } // Bareum
 
     /// 여는 것은 origin 뿐이다. 코드가 든 주소를 열면 WebKit 이력의 `initialURL` 에 남는다.
     func start() {
