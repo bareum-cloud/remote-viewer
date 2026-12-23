@@ -1,0 +1,66 @@
+name: Bug report / 버그 신고
+description: Something does not work as it should. 무언가 제대로 동작하지 않습니다.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public. Hide personal details before you post.**
+        Replace host names, IP addresses, your user name and access codes with made-up ones,
+        such as `my-mac.example.ts.net`. Check screenshots too.
+
+        **이슈는 누구나 볼 수 있습니다. 올리기 전에 개인 정보를 가려 주세요.**
+        호스트 이름 · IP 주소 · 사용자 이름 · 접속 코드는 `my-mac.example.ts.net` 같은 지어낸 값으로 바꿔 주세요.
+        화면 사진도 확인해 주세요.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / 무슨 일이 있었나요?
+      description: What you did, what you expected, and what happened instead. 한 일, 기대한 것, 실제로 일어난 것을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen / 다시 일으키는 방법
+      placeholder: |
+        1.
+        2.
+  - type: input
+    id: app
+    attributes:
+      label: App version / 앱 버전
+      description: App menu → Bareum Remote 정보. 앱 메뉴 → 「Bareum Remote 정보」에 있습니다.
+      placeholder: 1.1.0 (11)
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version / macOS 버전
+      placeholder: "26.1"
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host program, its version and its system / 호스트 프로그램 · 버전 · 운영체제
+      placeholder: TailRemote 2.4.0, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines, if they help / 도움이 될 기록
+      description: |
+        The log is `~/Library/Application Support/BareumRemote/log.txt`. Paste only the lines around the problem, not the whole file.
+        It contains **host names, the shortcuts you pressed and the path of the app**. Replace them first.
+        기록에는 **호스트 이름 · 누른 단축키 · 앱의 경로**가 있습니다. 문제가 생긴 때의 줄만 고르고, 먼저 가려 주세요.
+      render: text
+  - type: checkboxes
+    id: hidden
+    attributes:
+      label: Before you post / 올리기 전에
+      options:
+        - label: I replaced host names, addresses, user names and access codes. 호스트 이름 · 주소 · 사용자 이름 · 접속 코드를 가렸습니다.
+          required: true

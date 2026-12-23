@@ -1,0 +1,13 @@
+name: Idea / 제안
+description: Suggest an improvement. 더 나아질 점을 알려 주세요.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do? / 무엇을 하려고 하나요?
+      description: |
+        Describe the situation first, then the idea. Issues are public: leave out real host names and addresses.
+        상황을 먼저, 제안을 그다음에 적어 주세요. 누구나 볼 수 있으니 실제 호스트 이름과 주소는 빼 주세요.
+    validations:
+      required: true

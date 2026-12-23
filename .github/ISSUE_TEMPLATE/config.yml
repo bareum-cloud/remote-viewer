@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem / 보안 문제
+    url: https://github.com/bareum-cloud/remote-viewer/security/advisories/new
+    about: Report it privately, not as an issue. 이슈로 올리지 말고 비공개로 알려 주세요.
+  - name: Problem with TailRemote itself / TailRemote 자체의 문제
+    url: https://github.com/LewisOrton/tailremote/issues
+    about: If it also happens in a browser, it belongs there. 브라우저에서도 같으면 그쪽 문제입니다.
+  - name: Problem with CokacRemote itself / CokacRemote 자체의 문제
+    url: https://github.com/kstost/cokactail/issues
+    about: If it also happens in a browser, it belongs there. 브라우저에서도 같으면 그쪽 문제입니다.
