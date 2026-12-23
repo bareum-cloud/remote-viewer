@@ -291,11 +291,18 @@ final class KeyCapture: @unchecked Sendable {
             router.forgetSwallowedKeys()
             loggedDown.removeAll()
         }
-        if let port = tap {
-            CGEvent.tapEnable(tap: port, enable: active)
+        if active, let port = tap { // Bareum
+            CGEvent.tapEnable(tap: port, enable: true)
         }
         _ = verifyTap()
         update()
+        disableInactiveTap() // Bareum
+    }
+
+    private func disableInactiveTap() { // Bareum
+        if !appActive, router.capsLockRemapState != .restoring, let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+        }
     }
 
     /// 연결의 화면을 보이기 시작한다. 실제로 가로채는 것은 페이지가 원격 화면을 보인다고 한 뒤다.
@@ -356,7 +363,6 @@ final class KeyCapture: @unchecked Sendable {
         armed = false
         router.setArmed(false)
         restoreShortcuts()
-        capsLockCapture?.stop() // Bareum
         capsLockCapture?.finish() // Bareum
     }
 
@@ -383,8 +389,13 @@ final class KeyCapture: @unchecked Sendable {
                 updateSecureInput()
             } else {
                 restoreShortcuts()
-                capsLockCapture?.stop() // Bareum
-                router.capsLockRemapState = .disabled // Bareum
+                if let capsLockCapture, router.capsLockRemapState != .disabled { // Bareum
+                    router.capsLockRemapState = .restoring
+                    capsLockCapture.stop { [weak self] in
+                        self?.router.capsLockRemapState = .disabled
+                        self?.disableInactiveTap()
+                    }
+                }
             }
         }
         onStateChange?()
@@ -451,7 +462,7 @@ final class KeyCapture: @unchecked Sendable {
         }
         // Not capturing and not a key this app is still holding on the host: the tap has
         // already let it pass, so leave it to the sign-in form or the local dialog.
-        guard armed || router.isTracking(routed) else { return false }
+        guard armed || router.capsLockRemapState == .restoring || router.isTracking(routed) else { return false }
         let raw = event.cgEvent?.flags.rawValue ?? UInt64(event.modifierFlags.rawValue)
         return process(routed, flags: KeyRouter.Flags(rawValue: raw), viaApp: true)
     }
@@ -460,6 +471,10 @@ final class KeyCapture: @unchecked Sendable {
     /// event was consumed.
     @discardableResult
     func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false) -> Bool {
+        if !appActive { // Bareum
+            guard router.capsLockRemapState == .restoring else { return false }
+            return router.route(routed, flags: flags).consume
+        }
         guard verifyTap() else { return false }
         let outcome = router.route(routed, flags: flags)
         if shouldLog(routed, flags: flags) {
@@ -487,8 +502,9 @@ final class KeyCapture: @unchecked Sendable {
         case .flagsChanged, .media:
             return true
         case let .keyDown(keyCode, _):
-            if chord { loggedDown.insert(keyCode) }
-            return chord
+            let log = chord || (armed && keyCode == CapsLockCapture.standInKeyCode) // Bareum
+            if log { loggedDown.insert(keyCode) }
+            return log
         case let .keyUp(keyCode):
             return loggedDown.remove(keyCode) != nil || chord
         }

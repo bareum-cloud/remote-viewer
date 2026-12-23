@@ -2,7 +2,7 @@ import Foundation
 
 /// 원본 재매핑의 결과가 다른 캡처 구간에 적용되지 않도록 번호를 둔다.
 final class CapsLockCapture {
-    enum State { case disabled, starting, enabled }
+    enum State { case disabled, starting, enabled, restoring }
 
     static let standInKeyCode: Int64 = 90
 
@@ -25,11 +25,24 @@ final class CapsLockCapture {
         }
     }
 
-    func stop() {
+    func stop(done: @escaping () -> Void = {}) {
         generation += 1
-        remap.disable()
+        let ticket = generation
+        let finish = { [weak self] in
+            guard let self, self.generation == ticket else { return }
+            self.generation += 1
+            done()
+        }
+        remap.disable { DispatchQueue.main.async(execute: finish) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: finish)
     }
 
-    func finish() { remap.finish() }
+    func finish() {
+        let done = DispatchSemaphore(value: 0)
+        remap.disable { done.signal() }
+        if done.wait(timeout: .now() + 2) == .timedOut {
+            Log.write("Caps Lock restore pending at quit")
+        }
+    }
     func removeLeftover() { remap.removeLeftover() }
 }

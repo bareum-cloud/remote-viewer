@@ -89,7 +89,10 @@ struct KeyRouter {
     static let capsLockMediaKey = 4
 
     private(set) var armed = false
-    var capsLockRemapState = CapsLockCapture.State.disabled // Bareum
+    private var mediaCapsHeld = false // Bareum
+    var capsLockRemapState = CapsLockCapture.State.disabled { // Bareum
+        didSet { if capsLockRemapState == .disabled { mediaCapsHeld = false } }
+    }
     /// Keys whose press was forwarded: repeats and release follow, even after disarming.
     private(set) var forwardedDown = Set<Int64>()
     private var forwardedMediaDown = Set<Int>()
@@ -134,11 +137,18 @@ struct KeyRouter {
         // 이 Mac 의 Caps 상태는 한/영을 누를 때마다 뒤집히는 찌꺼기다. 원격에 Caps Lock 을
         // 그대로 보내는 서버가 아니면 어느 키에도 싣지 않는다.
         let flags = languageKey == .capsLock ? rawFlags : rawFlags.subtracting(.capsLock)
+        if capsLockRemapState == .restoring { // Bareum
+            switch event {
+            case .keyDown(CapsLockCapture.standInKeyCode, _), .keyUp(CapsLockCapture.standInKeyCode):
+                return .swallow
+            default: break
+            }
+        }
         switch event {
         case let .keyDown(keyCode, isRepeat) where keyCode == CapsLockCapture.standInKeyCode // Bareum
             && armed && capsLockRemapState != .disabled: // Bareum
             swallowedDown.insert(keyCode) // Bareum
-            return isRepeat ? .swallow : switchLanguage(flags: flags) // Bareum
+            return isRepeat || mediaCapsHeld ? .swallow : switchLanguage(flags: flags) // Bareum
         case let .keyDown(keyCode, isRepeat):
             return keyDown(keyCode, isRepeat: isRepeat, flags: flags)
         case let .keyUp(keyCode):
@@ -148,7 +158,9 @@ struct KeyRouter {
         case let .media(nxKey, down, isRepeat):
             guard armed else { return .pass }
             if nxKey == Self.capsLockMediaKey {
-                return capsLockRemapState != .enabled && down && !isRepeat ? switchLanguage(flags: flags) : .swallow // Bareum
+                mediaCapsHeld = down && capsLockRemapState != .disabled // Bareum
+                guard down, !isRepeat, !swallowedDown.contains(CapsLockCapture.standInKeyCode) else { return .swallow }
+                return switchLanguage(flags: flags)
             }
             guard let entry = KeyMap.media[nxKey] else { return .swallow }
             if down {

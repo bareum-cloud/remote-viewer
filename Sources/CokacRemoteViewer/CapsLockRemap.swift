@@ -34,8 +34,8 @@ final class CapsLockRemap: @unchecked Sendable {
         queue.async { completion(self.start()) }
     }
 
-    func disable() {
-        queue.async { self.stop() }
+    func disable(done: @escaping () -> Void = {}) { // Bareum
+        queue.async { self.stop(); done() } // Bareum
     }
 
     /// Returns once everything asked for so far has been done. Call on quit.
@@ -48,47 +48,21 @@ final class CapsLockRemap: @unchecked Sendable {
         queue.async {
             guard self.helper == nil, let current = self.read(), self.isRemapped(current),
                   let original = self.original(of: current) else { return }
-            _ = self.run(["property", "--set", Self.json(original)])
-            self.log("Caps Lock mapping of an earlier run removed")
+            self.log(self.restore(original) ? "Caps Lock leftover removed" : "Caps Lock restore failed") // Bareum
         }
     }
 
-    private func start() -> Bool {
+    private func start() -> Bool { // Bareum
         if helper != nil { return true }
-        guard let current = read() else { return false }
-        guard let original = original(of: current) else {
-            log("Caps Lock not remapped: the keyboards have different key mappings")
-            return false
-        }
-        guard !original.contains(where: { $0.source == Self.standIn.source }) else {
-            log("Caps Lock not remapped: it already has a mapping of its own")
-            return false
-        }
-        guard startHelper(restoring: original) else {
-            log("Caps Lock not remapped: the helper did not start")
-            return false
-        }
-        _ = run(["property", "--set", Self.json(original + [Self.standIn])])
-        guard let changed = read(), isRemapped(changed) else {
-            log("Caps Lock not remapped: macOS did not take the mapping")
+        let hold = Pipe(), ready = Pipe()
+        let process = Self.helperProcess(tool: tool, hold: hold, ready: ready)
+        guard let running = try? CapsLockProcess(process) else { return false }
+        helper = (running, hold.fileHandleForWriting)
+        guard ready.fileHandleForReading.readData(ofLength: 1) == Data([1]) else {
             stop()
             return false
         }
-        log("Caps Lock remapped: this Mac does not act on it")
-        return true
-    }
-
-    private func startHelper(restoring original: [Pair]) -> Bool {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "trap '' HUP INT TERM; cat >/dev/null; exec \"$1\" property --set \"$2\"",
-                             "sh", tool, Self.json(original)]
-        process.standardInput = pipe
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        guard let running = try? CapsLockProcess(process) else { return false } // Bareum
-        helper = (running, pipe.fileHandleForWriting) // Bareum
+        log("Caps Lock remapped")
         return true
     }
 
@@ -104,13 +78,13 @@ final class CapsLockRemap: @unchecked Sendable {
     }
 
     /// The user's own mapping. Setting one applies to every keyboard, so nil if they differ.
-    private func original(of mappings: [[Pair]]) -> [Pair]? {
+    func original(of mappings: [[Pair]]) -> [Pair]? {
         let own = mappings.map { $0.filter { $0 != Self.standIn } }.filter { !$0.isEmpty }
         guard let first = own.first else { return [] }
         return own.allSatisfy { $0 == first } ? first : nil
     }
 
-    private func read() -> [[Pair]]? {
+    func read() -> [[Pair]]? {
         guard let output = run(["property", "--get", "UserKeyMapping"]) else {
             log("hidutil could not read the key mapping")
             return nil
@@ -122,7 +96,7 @@ final class CapsLockRemap: @unchecked Sendable {
         return mappings
     }
 
-    private func run(_ arguments: [String]) -> String? {
+    func run(_ arguments: [String]) -> String? {
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: tool)

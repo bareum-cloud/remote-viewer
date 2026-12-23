@@ -127,4 +127,44 @@ final class CapsLockRemapTests: XCTestCase {
         XCTAssertNil(CapsLockRemap.parse("1   UserKeyMapping   (\n"))
         XCTAssertNil(CapsLockRemap.parse("some new format"))
     }
+
+    func testRetriesWhenSuccessfulSetDidNotRestore() throws {
+        let script = try String(contentsOfFile: tool)
+        try script.replacingOccurrences(of: "if [ \"$2\" = --set ];", with: """
+            if [ "$2" = --set ] && [ "$3" = '\(empty)' ] && [ ! -f "$state.once" ]; then
+              touch "$state.once"
+              exit 0
+            fi
+            if [ "$2" = --set ];
+            """).write(toFile: tool, atomically: false, encoding: .utf8)
+        let remap = CapsLockRemap(tool: tool) { _ in }
+        XCTAssertTrue(enable(remap))
+        remap.disable()
+        remap.finish()
+        XCTAssertEqual(try current(), empty)
+    }
+
+    func testClosedPipeDuringApplyStillRestoresAfterApply() throws {
+        let script = try String(contentsOfFile: tool)
+        try script.replacingOccurrences(of: "if [ \"$2\" = --set ];", with: """
+            if [ "$2" = --set ] && [ "$3" != '\(empty)' ]; then
+              touch "$state.started"
+              sleep 0.2
+            fi
+            if [ "$2" = --set ];
+            """).write(toFile: tool, atomically: false, encoding: .utf8)
+        let hold = Pipe(), ready = Pipe()
+        let child = CapsLockRemap.helperProcess(tool: tool, hold: hold, ready: ready)
+        try child.run()
+        for _ in 0..<300 {
+            if FileManager.default.fileExists(atPath: state.path + ".started") { break }
+            usleep(10_000)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: state.path + ".started"))
+        try ready.fileHandleForReading.close()
+        try hold.fileHandleForWriting.close()
+        child.waitUntilExit()
+        XCTAssertEqual(child.terminationStatus, 0)
+        XCTAssertEqual(try current(), empty)
+    }
 }

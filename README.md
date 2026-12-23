@@ -92,6 +92,7 @@ The app refuses to connect to the Mac it runs on, because every key would come b
 - **Caps Lock** switches between Korean and English on the remote computer. Choose the key it sends for each
   server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock
   support. **Send Raw Caps Lock** preserves the explicit Caps Lock setting. Windows defaults to Lang1.
+  If only one keyboard has a custom mapping, restoring it can apply that mapping to all keyboards.
 
 In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `⌘N` adds, `⌘E` edits and `⌘P` pins.
 
