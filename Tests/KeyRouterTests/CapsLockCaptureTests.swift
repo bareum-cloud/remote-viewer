@@ -56,3 +56,19 @@ final class CapsLockCaptureTests: XCTestCase {
         XCTAssertEqual(router.route(.keyDown(keyCode: 90, isRepeat: false), flags: []), .pass)
     }
 }
+
+extension CapsLockCaptureTests {
+    func testF20UpWhileRestoringDoesNotBlockNextMediaPress() {
+        var router = KeyRouter()
+        router.setArmed(true)
+        router.capsLockRemapState = .enabled
+        _ = router.route(.keyDown(keyCode: 90, isRepeat: false), flags: [])
+        router.setArmed(false)
+        router.capsLockRemapState = .restoring
+        XCTAssertEqual(router.route(.keyUp(keyCode: 90), flags: []), .swallow)
+        router.capsLockRemapState = .disabled
+        router.setArmed(true)
+        let next = router.route(.media(nxKey: 4, down: true, isRepeat: false), flags: [])
+        XCTAssertEqual(next.forwards.filter { $0.entry.code == "Space" && $0.down }.count, 1)
+    }
+}

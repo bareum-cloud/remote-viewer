@@ -34,8 +34,8 @@ final class CapsLockRemap: @unchecked Sendable {
         queue.async { completion(self.start()) }
     }
 
-    func disable(done: @escaping () -> Void = {}) { // Bareum
-        queue.async { self.stop(); done() } // Bareum
+    func disable(done: @escaping (Bool) -> Void = { _ in }) { // Bareum
+        queue.async { done(self.stop()) } // Bareum
     }
 
     /// Returns once everything asked for so far has been done. Call on quit.
@@ -59,18 +59,20 @@ final class CapsLockRemap: @unchecked Sendable {
         guard let running = try? CapsLockProcess(process) else { return false }
         helper = (running, hold.fileHandleForWriting)
         guard ready.fileHandleForReading.readData(ofLength: 1) == Data([1]) else {
-            stop()
+            _ = stop()
             return false
         }
         log("Caps Lock remapped")
         return true
     }
 
-    private func stop() {
-        guard let (process, hold) = helper else { return }
+    private func stop() -> Bool { // Bareum
+        guard let (process, hold) = helper else { return true }
         helper = nil
         try? hold.close()
-        log("Caps Lock mapping \(process.waitForExit() == 0 ? "restored" : "could not be restored")") // Bareum
+        let restored = process.waitForExit() == 0 // Bareum
+        log("Caps Lock mapping \(restored ? "restored" : "could not be restored")") // Bareum
+        return restored // Bareum
     }
 
     private func isRemapped(_ mappings: [[Pair]]) -> Bool {

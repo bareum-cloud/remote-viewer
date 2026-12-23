@@ -33,13 +33,15 @@ final class CapsLockCapture {
             self.generation += 1
             done()
         }
-        remap.disable { DispatchQueue.main.async(execute: finish) }
+        remap.disable { restored in
+            if restored { DispatchQueue.main.async(execute: finish) }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: finish)
     }
 
     func finish() {
         let done = DispatchSemaphore(value: 0)
-        remap.disable { done.signal() }
+        remap.disable { _ in done.signal() }
         if done.wait(timeout: .now() + 2) == .timedOut {
             Log.write("Caps Lock restore pending at quit")
         }
