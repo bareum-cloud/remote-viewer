@@ -48,8 +48,8 @@ if grep -q '<string>@' "$staged/Contents/Info.plist"; then
 fi
 cp Packaging/AppIcon.icns "$staged/Contents/Resources/"
 cp Packaging/Credits.html "$staged/Contents/Resources/"
-# 앱의 모든 사본에 라이선스를 넣는다(AGPL-3.0).
-cp LICENSE "$staged/Contents/Resources/"
+# 앱의 모든 사본에 라이선스와 고친 사실의 고지를 넣는다(AGPL-3.0).
+cp LICENSE NOTICE "$staged/Contents/Resources/"
 
 timestamp=--timestamp=none
 if [[ "${SECURE_TIMESTAMP:-0}" == 1 ]]; then timestamp=--timestamp; fi

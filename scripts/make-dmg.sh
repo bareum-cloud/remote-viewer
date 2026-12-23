@@ -80,12 +80,13 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
 fi
 swift test
 command -v node >/dev/null || fail "node is needed to run Tests/*.test.mjs"
-node --test Tests/StreamMonitor.test.mjs Tests/BuildSwap.test.mjs
+node --test Tests/StreamMonitor.test.mjs Tests/ViewerHelp.test.mjs Tests/BuildSwap.test.mjs
 
 # ---- 3. Build and sign the app ----
 ARCH="$arch" SECURE_TIMESTAMP=1 ./build.sh "$SIGN_IDENTITY"
 app="build/$APP_NAME.app"
 [[ -s "$app/Contents/Resources/LICENSE" ]] || fail "LICENSE is missing from the app; every copy must carry it"
+[[ -s "$app/Contents/Resources/NOTICE" ]] || fail "NOTICE is missing from the app; every copy must carry it"
 signature="$(codesign -dv --verbose=2 "$app" 2>&1)"
 [[ "$signature" == *"Authority=Developer ID Application:"* ]] || fail "the app is not signed with a Developer ID certificate"
 [[ "$signature" == *"Timestamp="* ]] || fail "the app's signature has no secure timestamp"

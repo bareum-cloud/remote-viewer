@@ -152,20 +152,24 @@ test('offer errors, HTTP errors, and a pending or failed body leave retry to the
   let response;
   const m = setup(true, {state: 'new', fetch: () => response});
   const sendOffer = () => m.window.fetch('/api/offer', post(offer));
-  response = Promise.reject(new Error('request failed'));
+  response = Promise.reject(new TypeError('request to 192.0.2.1 failed'));
   assert.equal(sendOffer(), response);
-  await assert.rejects(response, /request failed/);
+  await assert.rejects(response, /failed/);
+  assert.equal(m.logs.at(-1), 'offer end kind=initial error=TypeError');
   response = Promise.resolve(new Response(null, {status: 403}));
   assert.equal((await sendOffer()).ok, false);
+  assert.equal(m.logs.at(-1), 'offer end kind=initial status=403');
   response = Promise.resolve({ok: true, json: async () => { throw new Error('body failed'); }});
   await assert.rejects((await sendOffer()).json(), /body failed/);
 
   let finishBody;
   const body = new Promise(resolve => { finishBody = resolve; });
-  const successful = {ok: true, json: () => body};
+  const successful = {ok: true, status: 200, json: () => body};
   response = Promise.resolve(successful);
   assert.equal(sendOffer(), response);
   assert.equal(await response, successful);
+  assert.equal(m.logs.at(-1), 'offer end kind=initial status=200');
+  assert.doesNotMatch(m.logs.join('\n'), /192\.0\.2\.1|m=video/);
   const applying = successful.json().then(description => m.pc.setRemoteDescription(description));
   await m.run(6);
   assert.equal(m.hints.length, 0);

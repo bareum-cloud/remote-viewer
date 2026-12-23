@@ -17,12 +17,14 @@ final class FakeHost {
     private let lock = NSLock()
     private var log: [Request] = []
     private var sessions = 0
+    private let password: Bool
 
     var requests: [Request] { lock.withLock { log } }
     var origin: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
 
-    /// `delay`: 첫 페이지를 이만큼 늦게 준다.
-    init(delay: TimeInterval = 0) throws {
+    /// `delay`: 첫 페이지를 이만큼 늦게 준다. `password`: 접속 코드가 아니라 암호를 묻는 CokacRemote 모양의 양식을 준다.
+    init(delay: TimeInterval = 0, password: Bool = false) throws {
+        self.password = password
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -75,6 +77,7 @@ final class FakeHost {
         case ("GET", "/"):
             type = "text/html; charset=utf-8"
             body = Self.page
+            if password { body = body.replacingOccurrences(of: Self.codeField, with: Self.passwordField) }
         case ("GET", "/api/status"):
             sessions += 1
             body = "{\"ok\":\(cookie.contains("fake=yes")),\"id\":\"s\(sessions)\"}"
@@ -91,11 +94,13 @@ final class FakeHost {
         return Data("HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.utf8.count)\r\nCache-Control: no-store\r\n\(extra)Connection: close\r\n\r\n\(body)".utf8)
     }
 
+    private static let codeField = #"<input id="authToken" type="password" autocomplete="current-password" data-i18n-placeholder="conn.authPlaceholder">"#
+    private static let passwordField = #"<input id="authToken" type="password" autocomplete="off" placeholder="비밀번호">"#
     private static let page = """
     <!doctype html><title>Fake</title>
     <main id="viewer"><div id="stage" tabindex="0"><video id="screen"></video></div></main>
     <div id="connection"><div class="connectionCard"><form id="authForm" hidden>
-      <input id="authToken" type="password"><button>Connect</button><p id="authError" hidden></p>
+      \(codeField)<button>Connect</button><p id="authError" hidden></p>
     </form></div></div>
     <script>
     window.keys = [];

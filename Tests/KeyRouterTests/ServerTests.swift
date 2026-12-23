@@ -40,6 +40,7 @@ final class HostAddressTests: XCTestCase {
         let examples = try JSONDecoder().decode([[String?]].self, from: Data(contentsOf: fixture))
         for example in examples {
             let text = try XCTUnwrap(example[0])
+            XCTAssertEqual(HostAddress.parse(text)?.originText, example[2], text)
             XCTAssertEqual(HostAddress.parse(text)?.code, example[1], text)
         }
     }

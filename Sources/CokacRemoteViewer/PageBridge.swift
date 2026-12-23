@@ -108,10 +108,14 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     """
 
     /// 로그인 상태 보고와 별도로 실행한다. 이름은 WebKit 인자로 받아 화면에 글자로만 넣는다.
+    ///
+    /// TailRemote(접속 코드)와 CokacRemote(암호)는 양식과 입력칸의 id 가 같다. 칸 이름을 접속 코드로 고정해 두는
+    /// `data-i18n-placeholder` 는 TailRemote 에만 있다. 이 표시가 없으면 암호 칸으로 보고 건드리지 않는다.
     static let loginHelpScript = #"""
     const form = document.getElementById('authForm');
     const field = document.getElementById('authToken');
     if (!form || !form.contains(field)) return;
+    if (field.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return;
 
     let help = form.querySelector('#bareum-login-help');
     if (!help) {
@@ -124,25 +128,51 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
       detail.style.whiteSpace = 'pre-line';
       detail.textContent = '그 컴퓨터의 TailRemote 창에 나오는 주소 맨 끝 6자입니다.\n예) http://…:7444/t/○○○○○○\n주소를 통째로 붙여 넣어도 됩니다.\n보통 처음 한 번만 넣으면 됩니다.';
       help.append(detail);
+      const notice = document.createElement('p');
+      notice.style.margin = '4px 0 0';
+      notice.setAttribute('role', 'alert');
+      help.append(notice);
       form.prepend(help);
       const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
       field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
 
-      function pastedCode(text) {
-        if (/^[a-z0-9]{6}$/i.test(text)) return text;
+      // 주소를 읽는 규칙은 HostAddress.parse 와 같다. 지금 연결한 서버의 주소가 아니면 null 이다.
+      function ownAddress(text) {
+        const hasScheme = text.includes('://');
+        const port = url => url.port || (url.protocol === 'https:' ? '443' : '80');
+        try {
+          const url = new URL(hasScheme ? text : 'https://' + text);
+          if (!['http:', 'https:'].includes(url.protocol)) return null;
+          // 스킴이 없으면 포트를 적었는지 본다. URL 은 스킴의 기본 포트를 지우므로 두 스킴으로 읽는다.
+          const wanted = hasScheme ? port(url) : url.port || new URL('http://' + text).port || '7443';
+          return url.hostname === location.hostname && wanted === port(location) ? url : null;
+        } catch { return null; }
+      }
+      function codeIn(url) {
         let code;
         try {
-          const url = new URL(text.includes('://') ? text : 'https://' + text);
-          if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return;
           const path = decodeURIComponent(url.pathname);
           if (/^\/t\//i.test(path)) code = path.slice(3).split('/').find(Boolean);
-          code ??= [...url.searchParams].find(([key]) => key.toLowerCase() === 'token')?.[1];
         } catch { return; }
+        code ??= [...url.searchParams].find(([key]) => key.toLowerCase() === 'token')?.[1];
         code = code?.trim();
         return /^[a-z0-9]+$/i.test(code ?? '') ? code : undefined;
       }
+      field.addEventListener('input', () => { notice.textContent = ''; });
       field.addEventListener('paste', event => {
-        const code = pastedCode(event.clipboardData?.getData('text/plain').trim() ?? '');
+        const text = event.clipboardData?.getData('text/plain').trim() ?? '';
+        notice.textContent = '';
+        let code = /^[a-z0-9]{6}$/i.test(text) ? text : undefined;
+        if (/[/?]/.test(text)) {
+          const url = ownAddress(text);
+          if (!url) {
+            // 그대로 두면 다른 서버의 코드가 든 주소가 칸에 들어가 이 서버로 전송된다.
+            event.preventDefault();
+            notice.textContent = '지금 연결한 서버가 아닌 다른 서버의 주소라서 넣지 않았습니다.';
+            return;
+          }
+          code = codeIn(url);
+        }
         if (!code) return;
         event.preventDefault();
         field.value = code;
@@ -166,9 +196,10 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     """
 
     /// 접속 코드를 양식에 한 번 대신 넣는다. 코드는 스크립트 글자가 아니라 인자(`code`)로 간다.
+    /// 접속 코드를 받는 칸(`loginHelpScript` 참고)이 아니면 넣지 않는다.
     static let submitCodeScript = """
     var f = document.getElementById('authToken'), form = document.getElementById('authForm');
-    if (!f || !form) return false;
+    if (!f || !form || f.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return false;
     f.value = code;
     form.requestSubmit();
     return true;

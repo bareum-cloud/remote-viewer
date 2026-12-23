@@ -31,7 +31,7 @@ body:
     attributes:
       label: App version / 앱 버전
       description: App menu → Bareum Remote 정보. 앱 메뉴 → 「Bareum Remote 정보」에 있습니다.
-      placeholder: 1.1.0 (11)
+      placeholder: 1.1.0 (12)
     validations:
       required: true
   - type: input

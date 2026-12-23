@@ -7,11 +7,14 @@ Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 ## 1.1.0 (build 12) – 2026-12-23
 
 - The TailRemote sign-in form shows where to find the six-character access code and accepts the full
-  LAN / VPN address as a paste.
+  LAN / VPN address of the connected server as a paste. An address of another server is not filled in.
+- The access code hint, the paste handling and the code from an address apply only to TailRemote's access
+  code field. The password field of CokacRemote is left alone.
 - The app requests Local Network access when it first shows the server list. If the connection stays
   in its initial state for five seconds after accepting the host's first answer, the connection screen
   points to Local Network settings and Reload.
-- The About window shows the original copyright, license and source URL.
+- The About window shows the original copyright, who modified the app and when, the license and the source
+  URL. The app also carries `NOTICE`.
 
 ## 1.1.0 (build 11) – 2026-12-23
 

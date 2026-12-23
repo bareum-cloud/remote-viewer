@@ -222,7 +222,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.callAsyncJavaScript(PageBridge.submitCodeScript, arguments: ["code": code],
                                     in: nil, in: .defaultClient) { result in
             // 값도 오류 글도 남기지 않는다.
-            if case .success = result { Log.write("access code entered once") } else { Log.write("access code not entered") }
+            if case .success(let entered) = result, entered as? Bool == true { Log.write("access code entered once") } else { Log.write("access code not entered") }
         }
     }
 

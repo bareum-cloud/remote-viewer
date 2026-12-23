@@ -5,12 +5,19 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../Sources/CokacRemoteViewer/PageBridge.swift', import.meta.url), 'utf8');
 const script = name => source.split(`static let ${name} = #"""`)[1].split('"""#')[0];
+const examples = JSON.parse(readFileSync(new URL('./ViewerHelpAddresses.json', import.meta.url), 'utf8'));
 
-test('pasted codes and the shared address examples replace the entire field synchronously', () => {
-  const field = new EventTarget();
-  field.getAttribute = () => 'host-description';
-  field.setAttribute = (_, value) => assert.equal(value, 'host-description bareum-login-help');
-  const help = { style: {}, append(child) { this.firstElementChild ??= child; } };
+// 두 호스트의 공개 소스에 있는 입력칸 속성. 양식과 입력칸의 id 는 둘이 같다.
+const codeField = {'data-i18n-placeholder': 'conn.authPlaceholder', autocomplete: 'current-password'};
+const passwordField = {autocomplete: 'off', placeholder: '비밀번호'};
+
+function login(attributes, origin = 'http://192.0.2.7:7444/') {
+  const values = {...attributes};
+  const field = Object.assign(new EventTarget(), {
+    value: 'previous',
+    getAttribute: name => values[name] ?? null,
+    setAttribute: (name, value) => { values[name] = value; }
+  });
   const form = {
     contains: node => node === field,
     querySelector: () => form.help,
@@ -18,24 +25,97 @@ test('pasted codes and the shared address examples replace the entire field sync
   };
   const document = {
     getElementById: id => ({authForm: form, authToken: field})[id],
-    createElement: tag => tag === 'div' ? help : {style: {}}
+    createElement: () => {
+      const children = [];
+      return {
+        style: {}, children, textContent: '',
+        setAttribute() {},
+        append: child => children.push(child),
+        get firstElementChild() { return children[0]; },
+        get lastElementChild() { return children.at(-1); }
+      };
+    }
   };
-  const examples = JSON.parse(readFileSync(new URL('./ViewerHelpAddresses.json', import.meta.url), 'utf8'));
-  const install = vm.runInNewContext(`serverName => { ${script('loginHelpScript')} }`, {document, Event, URL});
-  install('첫 이름');
-  install('바꾼 이름');
-  assert.equal(help.firstElementChild.textContent, '「바꾼 이름」의 접속 코드 6자를 넣어 주세요');
+  const install = vm.runInNewContext(`serverName => { ${script('loginHelpScript')} }`,
+    {document, Event, URL, location: new URL(origin)});
   let edits = 0;
   field.addEventListener('input', () => edits++);
-  for (const [text, expected] of [...examples, ['  a9B3c7\n', 'a9B3c7'], ['bad code', null],
-    ['http://example.test/t/a9B-3c7', null], ['http://example.test/?token=a9B+3c7', null]]) {
+  function paste(text) {
     field.value = 'previous';
     edits = 0;
     const event = new Event('paste', {cancelable: true});
     event.clipboardData = {getData: () => text};
     field.dispatchEvent(event);
-    assert.equal(event.defaultPrevented, expected !== null, text);
-    assert.equal(field.value, expected ?? 'previous', text);
-    assert.equal(edits, expected === null ? 0 : 1, text);
+    return {prevented: event.defaultPrevented, value: field.value, edits, message: form.help?.lastElementChild.textContent};
+  }
+  return {install, paste, form, values};
+}
+
+test('a code field gets one hint that follows the server name', () => {
+  const page = login({...codeField, 'aria-describedby': 'host-description'});
+  page.install('첫 이름');
+  page.install('바꾼 이름');
+  assert.equal(page.form.help.firstElementChild.textContent, '「바꾼 이름」의 접속 코드 6자를 넣어 주세요');
+  assert.equal(page.values['aria-describedby'], 'host-description bareum-login-help');
+});
+
+test('a password field or an unknown field gets no hint and keeps every paste as it is', () => {
+  for (const attributes of [passwordField, {autocomplete: 'current-password', placeholder: 'Access token'}, {}]) {
+    const page = login(attributes);
+    page.install('서버');
+    assert.equal(page.form.help, undefined);
+    assert.equal(page.values['aria-describedby'], undefined);
+    for (const text of ['Ab4c90', 'abc/t/Secret99', 'x?token=abc', 'http://192.0.2.7:7444/t/Ab4c90', 'http://other.example/t/Ab4c90']) {
+      const result = page.paste(text);
+      assert.equal(result.prevented, false, text);
+      assert.equal(result.value, 'previous', text);
+    }
+  }
+});
+
+test('an address of the connected server gives its code, read the same way as the address field', () => {
+  for (const [text, code, origin] of examples) {
+    const page = login(codeField, origin ?? undefined);
+    page.install('서버');
+    const result = page.paste(text);
+    assert.equal(result.value, code ?? 'previous', text);
+    assert.equal(result.edits, code ? 1 : 0, text);
+    assert.equal(result.prevented, code !== null || origin === null, text);
+    assert.equal(result.message === '', origin !== null, text);
+  }
+});
+
+test('a bare code is pasted whole and other text is left to the page', () => {
+  const page = login(codeField);
+  page.install('서버');
+  assert.equal(page.paste('  a9B3c7\n').value, 'a9B3c7');
+  for (const text of ['bad code', 'a9B3c7d', 'http://192.0.2.7:7444/t/a9B-3c7', 'http://192.0.2.7:7444/?token=a9B+3c7']) {
+    assert.deepEqual(page.paste(text), {prevented: false, value: 'previous', edits: 0, message: ''}, text);
+  }
+});
+
+test('an address of another server fills nothing and says so without the code', () => {
+  for (const [origin, text] of [
+    ['http://192.0.2.7:7444/', 'http://192.0.2.8:7444/t/Ab4c90'],
+    ['http://192.0.2.7:7444/', 'http://192.0.2.7:7445/t/Ab4c90'],
+    ['http://192.0.2.7:7444/', 'http://192.0.2.7/t/Ab4c90'],
+    ['http://192.0.2.7:7444/', '192.0.2.7/t/Ab4c90'],
+    ['http://192.0.2.7:7444/', 'http://192.0.2.7:7444@192.0.2.8/t/Ab4c90'],
+    ['http://192.0.2.7:7444/', 'http://192.0.2.8:7444/t/a9B-3c7'],
+    ['http://192.0.2.7:7444/', '주소: http://192.0.2.8:7444/t/Ab4c90'],
+    ['https://my-mac.example.ts.net/', 'http://my-mac.example.ts.net/t/Ab4c90'],
+    ['https://my-mac.example.ts.net/', 'my-mac.example.ts.net/t/Ab4c90'],
+    ['http://my-mac.example.ts.net/', 'https://my-mac.example.ts.net/?token=Ab4c90'],
+    ['https://my-mac.example.ts.net:7443/', 'my-mac.example.ts.net:443/t/Ab4c90'],
+  ]) {
+    const page = login(codeField, origin);
+    page.install('서버');
+    const result = page.paste(text);
+    assert.equal(result.prevented, true, text);
+    assert.equal(result.value, 'previous', text);
+    assert.equal(result.edits, 0, text);
+    assert.match(result.message, /다른 서버/, text);
+    assert.doesNotMatch(result.message, /Ab4c90|a9B|192\.0\.2|my-mac/, text);
+    assert.equal(page.paste('Ab4c90').message, '', '맞는 코드를 넣으면 알림을 지운다');
   }
 });

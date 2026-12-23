@@ -6,7 +6,7 @@ For a security problem, follow [SECURITY.md](SECURITY.md) instead of opening an 
 
 ## Build
 
-You need a Mac with macOS 13 or later and Xcode (Swift 5.10 or later).
+You need a Mac with macOS 14 or later and Xcode 15.3 or later (Swift 5.10). The app runs on macOS 13 or later.
 
 ```sh
 ./build.sh                                      # ad hoc signature
@@ -28,7 +28,7 @@ Run all of these before you send a change:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
-node --test Tests/StreamMonitor.test.mjs Tests/BuildSwap.test.mjs
+node --test Tests/StreamMonitor.test.mjs Tests/ViewerHelp.test.mjs Tests/BuildSwap.test.mjs
 ./build.sh
 ```
 

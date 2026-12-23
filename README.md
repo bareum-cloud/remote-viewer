@@ -16,8 +16,8 @@ The app's menus and messages are in Korean. English names are given below next t
 
 ## Install
 
-There is no ready-made download yet. Build it from source. You need macOS 13 or later and Xcode with
-Swift 5.10 or later.
+There is no ready-made download yet. Build it from source. The app runs on macOS 13 or later. Building it
+needs macOS 14 or later and Xcode 15.3 or later (Swift 5.10).
 
 ```sh
 git clone https://github.com/bareum-cloud/remote-viewer.git
@@ -34,9 +34,12 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 ## First connection
 
 1. **Find the address on the computer you want to control.** Open TailRemote or CokacRemote there. Its window
-   shows an address.
-2. **Type that address** in the field at the top of Bareum Remote and press **연결** (Connect). To keep it in
-   the list, use **서버 추가…** (Add server) instead, then double-click the entry.
+   shows an address. For a Tailscale address, which is the only kind CokacRemote has, both computers must be
+   connected to the same Tailscale network.
+2. **Type that address** in the field at the top of Bareum Remote and press **연결** (Connect). If the address
+   contains an access code (`/t/CODE`), the app enters the code for you. To keep the server in the list, use
+   **서버 추가…** (Add server) instead, then double-click the entry. The list saves the address **without the
+   code**, so you type the code when the sign-in form asks for it, usually only the first time.
 3. **Allow Accessibility** when the app asks. It connects by itself once the permission is on.
 4. **Sign in, if the host asks.** What to type depends on the host:
 
@@ -46,8 +49,9 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-You can paste the whole LAN / VPN address into the sign-in field and the app fills in just the code. If you
-paste it into the address field on the server list and choose **연결** (Connect), the app submits the code for you.
+You can also paste the whole LAN / VPN address into TailRemote's sign-in field and the app fills in just the
+code. It does this only for the address of the server you are connected to; for any other address it fills in
+nothing and says so.
 
 ### Addresses
 

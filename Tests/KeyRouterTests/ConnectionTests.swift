@@ -236,22 +236,47 @@ final class ConnectionTests: XCTestCase {
         let page = try XCTUnwrap(viewer.current?.webView)
         wait("잘못된 코드") { self.js("!$('authError').hidden", in: page) as? Bool == true }
         XCTAssertEqual(js("$('authToken').value", in: page) as? String, "wrong")
-        XCTAssertEqual(js("""
+        func paste(_ text: String) -> Any? { js("""
         (() => {
           const field = $('authToken'), data = new DataTransfer();
-          data.setData('text/plain', 'http://other.example:7444/T/Ab4c90');
+          data.setData('text/plain', '\(text)');
           let edits = 0;
           field.addEventListener('input', () => edits++);
           field.setSelectionRange(2, 2);
           const event = new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true});
           field.dispatchEvent(event);
-          return event.defaultPrevented && edits === 1 && field.value === 'Ab4c90';
+          return event.defaultPrevented + ' ' + edits + ' ' + field.value;
         })()
-        """, in: page) as? Bool, true)
+        """, in: page) }
+        XCTAssertEqual(paste("http://other.example:7444/T/" + FakeHost.code) as? String, "true 0 wrong")
+        XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent.includes('다른 서버')", in: page) as? Bool, true)
+        XCTAssertEqual(paste(host.origin.absoluteString + "T/" + FakeHost.code) as? String, "true 1 " + FakeHost.code)
+        XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent", in: page) as? String, "")
         _ = js("$('authForm').requestSubmit(); true", in: page)
         wait("붙여넣은 코드로 원격 화면 연결") { self.viewer.current?.remoteShowing == true }
         Log.flush()
         let log = try String(contentsOf: Log.url, encoding: .utf8)
+        XCTAssertFalse(log.contains(FakeHost.code))
+    }
+
+    /// 암호를 묻는 호스트에는 접속 코드 안내를 붙이지 않고, 주소에 든 코드를 암호로 보내지 않는다.
+    func testPasswordFormIsLeftAlone() throws {
+        let other = try FakeHost(password: true)
+        defer { other.stop() }
+        Log.flush()
+        let before = try String(contentsOf: Log.url, encoding: .utf8).components(separatedBy: "access code entered once").count
+        viewer.connect(text: other.origin.absoluteString + "t/" + FakeHost.code)
+        wait("암호 양식") { self.viewer.current?.loginShowing == true }
+        let session = try XCTUnwrap(viewer.current)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        XCTAssertNil(session.code)
+        XCTAssertFalse(other.requests.contains { $0.path == "/api/auth" })
+        XCTAssertEqual(js("$('authToken').value", in: session.webView) as? String, "")
+        XCTAssertEqual(js("$('bareum-login-help') === null", in: session.webView) as? Bool, true)
+        XCTAssertEqual(js("$('authToken').hasAttribute('aria-describedby')", in: session.webView) as? Bool, false)
+        Log.flush()
+        let log = try String(contentsOf: Log.url, encoding: .utf8)
+        XCTAssertEqual(log.components(separatedBy: "access code entered once").count, before, "넣지 않은 코드를 넣었다고 기록했다")
         XCTAssertFalse(log.contains(FakeHost.code))
     }
 

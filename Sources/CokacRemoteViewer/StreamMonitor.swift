@@ -61,17 +61,21 @@ enum StreamMonitor {
       if (fetch) window.fetch = function (url, options) {
         const isOffer = typeof url === 'string' && (url === '/api/offer' ||
           /^\/api\/sessions\/[^/]+\/audio$/.test(url));
+        const kind = url === '/api/offer' ? 'initial' : 'audio';
         if (isOffer && options?.method === 'POST' && typeof options.body === 'string') {
           try {
             const offer = JSON.parse(options.body);
             const sdp = withoutVideoDelay(offer.sdp);
             const removed = sdp !== offer.sdp;
             if (removed) options = {...options, body: JSON.stringify({...offer, sdp})};
-            log('offer kind=' + (url === '/api/offer' ? 'initial' : 'audio') +
-                ' playoutDelay=' + (removed ? 'removed' : 'absent'));
+            log('offer kind=' + kind + ' playoutDelay=' + (removed ? 'removed' : 'absent'));
           } catch { log('offer unchanged: unreadable options'); }
         }
-        return fetch.call(window, url, options);
+        const response = fetch.call(window, url, options);
+        // 요청이 끝난 때와 상태만 남긴다. 오류 글에는 주소가 있을 수 있어 종류만 적는다.
+        if (isOffer) response.then(r => log('offer end kind=' + kind + ' status=' + r.status),
+                                   e => log('offer end kind=' + kind + ' error=' + e?.name));
+        return response;
       };
 
       // Record activity only, never the key, pointer coordinates or clipboard payload.
