@@ -1,0 +1,46 @@
+# Changelog
+
+Changes made in Bareum Remote to the original, [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer).
+Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
+[releases](https://github.com/kstost/cokactail-viewer/releases).
+
+## 1.1.0 (build 11) – 2026-12-23
+
+The first version of Bareum Remote. Based on the original at commit
+[`23a69c8`](https://github.com/kstost/cokactail-viewer/commit/23a69c8) (version 1.0.9). Later versions of the
+original are not included.
+
+### Added
+
+- Server list as the start screen: address field, saved servers (add, edit, remove, pin) and recent servers.
+- Toolbar on the remote screen: disconnect, switch server, reload.
+- Korean/English switching: one press of Caps Lock sends one switch. The key sent is set for each server
+  (`Control + Option + Space`, `Control + Space`, `Lang1` or plain Caps Lock).
+- Host address with an access code in it (`/t/CODE` or `?token=CODE`): the code is entered in the sign-in form
+  once and left out of the saved address, the log and the browsing history.
+- The app refuses to connect to the Mac it runs on.
+- Opening the app a second time brings the running one to the front.
+- Tests for connecting and disconnecting against a fake host, the server list, Caps Lock and the build script.
+
+### Changed
+
+- The app does not connect on launch.
+- Each connection has its own web view, which is dropped on leaving. Late messages from a connection that was
+  left are ignored.
+- Keys are sent only while the picture and the input channel are ready. If the channel is interrupted for a
+  moment, key releases are held and sent first when it returns.
+- On disconnecting and quitting, keys still held are released on the host and its session is closed. This takes
+  at most two seconds.
+- An address with a scheme is opened as typed. `https://` without a port means port 443.
+- Page full screen is off. Only the window's own full screen is used.
+- Load errors are explained in plain words. The log keeps only their type and number.
+- Data moved to `~/Library/Application Support/BareumRemote/`. Log times are in Korean time.
+- New name, icon and bundle identifier. `Packaging/app.env` is the only place they are set.
+- `build.sh` signs ad hoc unless told otherwise, writes to `build/` only and does not install.
+
+### Files changed in the original source
+
+`AppDelegate.swift`, `KeyCapture.swift`, `KeyRouter.swift`, `Log.swift`, `StreamMonitor.swift`,
+`ViewerController.swift`, `main.swift`, `Package.swift`, `Packaging/Info.plist`, `build.sh`, `.gitignore`,
+`README.md`, `scripts/` and the tests in `Tests/`. `KeyMap.swift` and `Tests/playout/` are unchanged. Every
+other file in `Sources/` is new.

@@ -1,0 +1,160 @@
+# Bareum Remote
+
+[English](README.md)
+
+**TailRemote** 나 **CokacRemote** 호스트가 실행 중인 컴퓨터에 연결하는 macOS 앱입니다. 원격 화면이 앞에 있는
+동안 **모든 키**를 그 컴퓨터로 보냅니다. `⌘Tab` · `⌘Space` · `⌘Q` 같은 시스템 단축키도 내 Mac 이 아니라 원격
+컴퓨터에서 동작합니다.
+
+화면 · 소리 · 클립보드 · 파일 전송 · 설정은 호스트가 주는 웹 화면을 앱 창 안에 그대로 보여 줍니다. 이 앱은 보는
+쪽입니다. 조작할 컴퓨터에는 호스트 프로그램을 따로 설치해야 합니다.
+
+[kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)를 고친 것이고 라이선스도 같습니다(AGPL-3.0).
+자세한 내용은 [원본과 고친 것](#원본과-고친-것)에 있습니다.
+
+## 설치
+
+아직 내려받을 수 있는 완성본이 없어 소스에서 빌드해야 합니다. macOS 13 이상과 Xcode(Swift 5.10 이상)가 필요합니다.
+
+```sh
+git clone https://github.com/bareum-cloud/remote-viewer.git
+cd remote-viewer
+./build.sh
+```
+
+`build/Bareum Remote.app` 이 만들어집니다. 응용 프로그램 폴더로 옮겨 여세요.
+
+임시 서명으로 만들기 때문에 macOS 는 새로 빌드한 앱을 다른 앱으로 봅니다. 다시 빌드한 뒤에는 손쉬운 사용 권한을
+껐다가 다시 켜 주세요. 가지고 있는 인증서로 서명하면 그럴 필요가 없습니다: `./build.sh "인증서 이름"`
+
+## 처음 연결하기
+
+1. **조작할 컴퓨터에서 주소를 확인합니다.** 그 컴퓨터에서 TailRemote 나 CokacRemote 를 열면 창에 주소가 보입니다.
+2. Bareum Remote 위쪽 칸에 **그 주소를 적고 「연결」을 누릅니다.** 목록에 저장하려면 「서버 추가…」로 넣은 뒤 두 번 누릅니다.
+3. 앱이 물으면 **손쉬운 사용 권한을 켭니다.** 켜면 저절로 이어서 연결합니다.
+4. **호스트가 물으면 로그인합니다.** 넣을 것은 호스트마다 다릅니다.
+
+| 호스트 | 묻는 것 | 어디서 찾나 |
+|---|---|---|
+| TailRemote 의 **LAN / VPN** 주소 | 접속 코드 6자(화면에는 「액세스 토큰」으로 나옵니다) | 그 컴퓨터의 TailRemote 에 보이는 주소의 맨 끝. `http://192.0.2.10:7444/t/ABC123` 이면 `ABC123` 입니다 |
+| TailRemote 의 **Tailscale** 주소 | 묻지 않습니다. 누가 연결할 수 있는지는 Tailscale 네트워크가 정합니다 | – |
+| CokacRemote | 원격 암호 | 그 컴퓨터의 CokacRemote 창이나 `cokacremote password` 명령으로 정한 암호 |
+
+LAN / VPN 주소를 코드까지 통째로 붙여 넣어도 됩니다. 그러면 앱이 대신 로그인합니다.
+
+### 주소
+
+| 적은 것 | 여는 곳 |
+|---|---|
+| `my-mac.example.ts.net` | `https` · 포트 7443 |
+| `192.0.2.10:7444` | `http`(TailRemote 의 LAN / VPN 방식) |
+| `https://my-mac.example.ts.net` | 적은 대로(포트 443) |
+| `http://192.0.2.10:7444/t/코드` | 주소만 엽니다. 코드는 로그인 칸에 한 번 대신 넣습니다 |
+
+LAN / VPN 방식은 암호화하지 않는 `http` 를 씁니다. 로그인 내용이 암호화되지 않으므로 믿을 수 있는 네트워크나
+VPN 안에서만 쓰세요.
+
+앱이 실행 중인 Mac 자신에게는 연결하지 않습니다. 누른 키가 끝없이 되돌아오기 때문입니다.
+
+### 원격 화면에서
+
+- 키가 모두 원격으로 가므로 이 앱의 도구 막대와 메뉴는 **마우스로** 누릅니다. 전체 화면에서는 위쪽 끝으로 마우스를 옮기세요.
+- 도구 막대의 **「연결 끊기」**를 누르면 서버 목록으로 돌아갑니다.
+- **`⌃⌥⇧⌘⎋`**(Control + Option + Shift + Command + Esc)는 키보드를 내 Mac 에 돌려주고 앱을 숨깁니다.
+- 화면이 멈춘 것 같으면 **「보기 → 영상 다시 표시」**를 누르세요.
+- **Caps Lock** 은 원격 컴퓨터의 한/영을 바꿉니다. 보낼 키는 서버마다 고르며, 그 컴퓨터의 입력 소스 전환 단축키와 같아야 합니다.
+
+서버 목록에서는 `↑` `↓` 로 고르고, `Return` 으로 연결하고, `Delete` 로 지웁니다. `⌘N` 은 추가, `⌘E` 는 고치기, `⌘P` 는 고정입니다.
+
+## 권한
+
+| 권한 | 왜 필요한가 |
+|---|---|
+| **손쉬운 사용** | `⌘Tab` 같은 단축키는 앱보다 macOS 가 먼저 처리합니다. 이 권한이 있는 앱만 그보다 먼저 받을 수 있습니다. 권한이 없으면 서버 목록은 쓸 수 있지만 연결하지 않습니다 |
+| **로컬 네트워크** | 주소가 `.local` 로 끝나면 앱이 그 이름을 네트워크에서 찾으므로 macOS 15 이상이 물을 수 있습니다. 그런 주소를 쓴다면 허용하세요. 연결 자체는 웹 화면이 맡고, Apple 은 [웹 화면을 이 권한의 예외](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)로 둡니다 |
+
+둘 다 시스템 설정 → 개인정보 보호 및 보안에 있습니다.
+
+## 키를 다루는 법
+
+다음이 모두 맞을 때만 키보드를 가로챕니다. 앱이 맨 앞에 있고, 앱의 창이 키보드를 받고 있고, 원격 화면이 보이고,
+앱의 대화 상자가 떠 있지 않을 때입니다. 서버 목록 · 로그인 칸 · 다른 앱에서는 평소처럼 내 Mac 이 키를 받습니다.
+
+- **비공개 API.** 가로채는 동안 Apple 이 문서로 공개하지 않은 함수 `CGSSetSymbolicHotKeyEnabled` 로 macOS 시스템
+  단축키를 끄고, 멈추면 바로 다시 켭니다. macOS 업데이트로 동작하지 않게 될 수 있고, 이 함수를 쓰는 앱은 Mac App
+  Store 에 올릴 수 없습니다.
+- **앱이 비정상 종료되면** 그 순간 단축키를 되돌립니다. 강제 종료되었다면 다음에 켤 때 되돌립니다. `⌘Tab` 이 동작하지
+  않으면 앱을 한 번 켰다가 끝내세요.
+- **보안 입력.** 암호 관리자 같은 다른 앱이 macOS 의 보안 입력을 켜 두면 또 다른 앱의 전역 단축키가 먼저 동작할 수
+  있습니다. 그동안 창 제목 아래에 경고가 보입니다.
+- **가로챌 수 없는 것.** 전원 버튼 · Touch ID · Caps Lock 불빛입니다. 밝기처럼 호스트가 모르는 키는 버립니다.
+
+**클립보드.** 원격 화면이 앞에 있는 동안 호스트의 웹 화면은 두 컴퓨터의 클립보드를 맞추려고 내 Mac 의 클립보드 글을
+읽고 쓸 수 있습니다. 앱이 뒤에 있을 때는 글을 넘기지 않습니다.
+
+## 자료 위치
+
+| 자리 | 내용 |
+|---|---|
+| `~/Library/Application Support/BareumRemote/servers.json` | 서버 이름과 주소, 최근 접속 주소 |
+| `~/Library/Application Support/BareumRemote/log.txt` · `log.previous.txt` | 진단 기록. 하나에 약 5 MiB 까지 |
+| `~/Library/WebKit/cloud.bareum.remote` · `~/Library/HTTPStorages/cloud.bareum.remote.binarycookies` | 호스트 웹 화면의 자료. 로그인 쿠키가 들어 있습니다 |
+| `~/Library/Preferences/cloud.bareum.remote.plist` | 창 위치, 되돌릴 시스템 단축키 |
+| `~/Downloads` | 호스트에서 받은 파일 |
+
+- 앱은 저희를 포함해 누구에게도 정보를 보내지 않습니다. 사용 통계도 업데이트 확인도 없습니다.
+- 앱은 접속 코드를 `servers.json` 이나 기록에 적지 않습니다. 다만 로그인 쿠키는 다릅니다. TailRemote 가 만드는
+  쿠키에는 접속 코드가 들어 있고 최대 1년 동안 내 Mac 에 남습니다.
+- 기록에 클립보드 글과 평범하게 친 글자는 없습니다. **호스트 이름 · 누른 단축키 · 앱의 경로**는 있으니 남에게 보내기
+  전에 가려 주세요.
+
+`servers.json` 은 손으로 만들어도 됩니다. `name` 과 `address` 만 있으면 됩니다.
+
+```json
+{"servers": [
+  {"name": "작업실", "address": "https://my-mac.example.ts.net:7443/", "pinned": true},
+  {"name": "노트북", "address": "my-pc.example.ts.net", "kind": "windows", "languageKey": "lang1"}
+]}
+```
+
+`kind` 는 `mac` · `windows`, `languageKey` 는 `control-option-space` · `control-space` · `lang1` · `caps-lock` 입니다.
+
+## 원본과 고친 것
+
+원본은 Seungtae Kim([kstost](https://github.com/kstost)) 님의
+[kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)이고, 커밋
+[`23a69c8`](https://github.com/kstost/cokactail-viewer/commit/23a69c8)(버전 1.0.9)에서 이어받았습니다. 원본의 커밋
+이력을 이 저장소에 그대로 두었습니다. 원저작자가 이 수정본을 보증하거나 지원하지 않습니다.
+
+바름클라우드(Bareum Cloud)가 **2026년 12월 23일**에 고쳤습니다.
+
+- 서버 목록이 시작 화면입니다. 고정한 서버와 최근 접속이 보이고, 켤 때 저절로 연결하지 않습니다.
+- 앱을 끝내지 않고 연결을 끊어 목록으로 돌아갈 수 있습니다. 연결마다 웹 화면을 새로 만듭니다.
+- Caps Lock 을 한 번 누르면 한/영 전환을 한 번 보냅니다. 보낼 키는 서버마다 정합니다.
+- 주소에 든 접속 코드를 주소와 나누고, 주소와 함께 저장하지 않습니다.
+- 앱이 실행 중인 Mac 자신에게는 연결하지 않습니다.
+- 영상과 입력 채널이 모두 준비되었을 때만 키를 보냅니다.
+- 웹 화면의 전체 화면을 끄고 창 전체 화면만 씁니다.
+- 앱은 한 번에 하나만 실행됩니다.
+- 앱 이름 · 아이콘 · 식별자 · 자료 폴더를 원본과 나누었습니다.
+
+전체 목록은 [CHANGELOG.md](CHANGELOG.md), 저작권 표시는 [NOTICE](NOTICE)에 있습니다.
+
+## 이름
+
+Bareum Remote 는 독립된 프로젝트입니다. **TailRemote · CokacRemote · Tailscale 과 관계가 없으며, 그쪽의 보증이나
+지원을 받지 않습니다.** 이 이름들은 각 소유자의 것이고, 무엇과 함께 쓸 수 있는지 설명하려고만 적었습니다. 자세한
+내용은 [TRADEMARKS.md](TRADEMARKS.md)에 있습니다.
+
+## 참여와 보안
+
+빌드와 시험 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다. 보안 문제는 [SECURITY.md](SECURITY.md)에 적은 대로
+비공개로 알려 주세요.
+
+## 라이선스
+
+원본과 같은 [GNU Affero General Public License v3.0](LICENSE)입니다. 빌드한 앱에도 `Contents/Resources/LICENSE` 로
+들어갑니다.
+
+이 소프트웨어는 있는 그대로 제공되며 어떤 보증도 없습니다. 사용에 따른 책임은 쓰는 사람에게 있습니다. 자세한 것은
+라이선스 15조와 16조에 있습니다.

@@ -1,0 +1,28 @@
+Bareum Remote
+https://github.com/bareum-cloud/remote-viewer
+
+This program is a modified version of CokacRemote Viewer.
+
+Original work
+  CokacRemote Viewer
+  https://github.com/kstost/cokactail-viewer
+  Copyright (C) 2026 Seungtae Kim (kstost) and contributors
+  Taken at commit 23a69c80d6dfe8b1bb4be1473b3b087d3f5f6ac6
+  (version 1.0.9, 22 December 2026).
+  The commit history of the original is kept in this repository.
+
+Modifications
+  Copyright (C) 2026 Bareum Cloud (바름클라우드)
+  Modified on 23 December 2026, starting with version 1.1.0.
+  CHANGELOG.md lists what was changed and when.
+
+License
+  Both the original and the modifications are licensed under the
+  GNU Affero General Public License, version 3. The full text is in LICENSE.
+
+  This program is distributed in the hope that it will be useful, but
+  WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+  General Public License for more details.
+
+The author of the original does not endorse or support this version.
