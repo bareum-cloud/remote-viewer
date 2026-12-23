@@ -199,7 +199,7 @@ final class ConnectionTests: XCTestCase {
         wait("로그인 양식") { self.viewer.current?.loginShowing == true }
         let session = try XCTUnwrap(viewer.current)
         let page = session.webView
-        let title = "「\(name)」의 접속 코드 6자를 넣어 주세요"
+        let title = "「\(name)」의 접속 코드를 넣어 주세요"
         XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String, title)
         XCTAssertEqual(js("$('bareum-login-help')?.querySelector('b') === null", in: page) as? Bool, true)
         XCTAssertEqual(js("$('authToken').getAttribute('aria-describedby')", in: page) as? String, "bareum-login-help")
@@ -219,7 +219,7 @@ final class ConnectionTests: XCTestCase {
         try viewer.store.save(server)
         XCTAssertTrue(viewer.window.title.hasPrefix(server.name))
         XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String,
-                       "「새 이름」의 접속 코드 6자를 넣어 주세요")
+                       "「새 이름」의 접속 코드를 넣어 주세요")
         XCTAssertEqual(js("document.querySelectorAll('#bareum-login-help').length", in: page) as? Int, 1)
 
         _ = js("$('authToken').remove(); $('bareum-login-help')?.remove(); $('authForm').hidden = true; true", in: page)
@@ -249,7 +249,8 @@ final class ConnectionTests: XCTestCase {
         })()
         """, in: page) }
         XCTAssertEqual(paste("http://other.example:7444/T/" + FakeHost.code) as? String, "true 0 wrong")
-        XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent.includes('다른 서버')", in: page) as? Bool, true)
+        XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent", in: page) as? String,
+                       "지금 연결한 주소와 달라서 넣지 않았습니다. 접속 코드만 넣어 주세요.")
         XCTAssertEqual(paste(host.origin.absoluteString + "T/" + FakeHost.code) as? String, "true 1 " + FakeHost.code)
         XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent", in: page) as? String, "")
         _ = js("$('authForm').requestSubmit(); true", in: page)

@@ -126,7 +126,7 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
       const detail = document.createElement('p');
       detail.style.margin = '4px 0 0';
       detail.style.whiteSpace = 'pre-line';
-      detail.textContent = '그 컴퓨터의 TailRemote 창에 나오는 주소 맨 끝 6자입니다.\n예) http://…:7444/t/○○○○○○\n주소를 통째로 붙여 넣어도 됩니다.\n보통 처음 한 번만 넣으면 됩니다.';
+      detail.textContent = '조작할 컴퓨터의 TailRemote 창에서 접속 코드를 확인해 주세요.\n주소에 /t/ 또는 ?token=이 있으면 그 뒤의 코드를 넣어 주세요.\n연결할 때 쓴 주소를 통째로 붙여 넣어도 됩니다.';
       help.append(detail);
       const notice = document.createElement('p');
       notice.style.margin = '4px 0 0';
@@ -136,16 +136,19 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
       const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
       field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
 
-      // 주소를 읽는 규칙은 HostAddress.parse 와 같다. 지금 연결한 서버의 주소가 아니면 null 이다.
-      function ownAddress(text) {
-        const hasScheme = text.includes('://');
-        const port = url => url.port || (url.protocol === 'https:' ? '443' : '80');
+      // 스킴을 생략하면 HostAddress.parse 와 같이 7444 는 HTTP, 그 밖은 HTTPS 이며 기본 포트는 7443 이다.
+      function readAddress(text) {
         try {
+          const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
           const url = new URL(hasScheme ? text : 'https://' + text);
-          if (!['http:', 'https:'].includes(url.protocol)) return null;
-          // 스킴이 없으면 포트를 적었는지 본다. URL 은 스킴의 기본 포트를 지우므로 두 스킴으로 읽는다.
-          const wanted = hasScheme ? port(url) : url.port || new URL('http://' + text).port || '7443';
-          return url.hostname === location.hostname && wanted === port(location) ? url : null;
+          if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return null;
+          if (hasScheme) return url;
+
+          // URL 이 생략하는 명시적 기본 포트(443, 80)도 찾아야 한다.
+          const port = url.port || new URL('http://' + text).port || '7443';
+          if (port === '7444') url.protocol = 'http:';
+          url.port = port;
+          return url;
         } catch { return null; }
       }
       function codeIn(url) {
@@ -154,24 +157,38 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
           const path = decodeURIComponent(url.pathname);
           if (/^\/t\//i.test(path)) code = path.slice(3).split('/').find(Boolean);
         } catch { return; }
-        code ??= [...url.searchParams].find(([key]) => key.toLowerCase() === 'token')?.[1];
+        if (!code) {
+          const tokens = [...url.searchParams].filter(([key]) => key.toLowerCase() === 'token');
+          if (tokens.length === 1) code = tokens[0][1];
+        }
         code = code?.trim();
         return /^[a-z0-9]+$/i.test(code ?? '') ? code : undefined;
+      }
+      function looksLikeAddress(text) {
+        return /[/?#\\]|::|:\d|^\[|^[^\s.]+\.[^\s]+$/.test(text) ||
+          text.toLowerCase() === location.hostname;
       }
       field.addEventListener('input', () => { notice.textContent = ''; });
       field.addEventListener('paste', event => {
         const text = event.clipboardData?.getData('text/plain').trim() ?? '';
         notice.textContent = '';
-        let code = /^[a-z0-9]{6}$/i.test(text) ? text : undefined;
-        if (/[/?]/.test(text)) {
-          const url = ownAddress(text);
-          if (!url) {
-            // 그대로 두면 다른 서버의 코드가 든 주소가 칸에 들어가 이 서버로 전송된다.
-            event.preventDefault();
-            notice.textContent = '지금 연결한 서버가 아닌 다른 서버의 주소라서 넣지 않았습니다.';
+        let code = /^[a-z0-9]{6}(?:[a-z0-9]{26})?$/i.test(text) ? text : undefined;
+        const addressCount = text.split(/\s+/).filter(looksLikeAddress).length;
+        if (!code && addressCount > 0) {
+          event.preventDefault();
+          // URL 은 탭과 줄바꿈을 없애므로 주소를 읽기 전에 여러 주소가 섞였는지 본다.
+          const multiple = addressCount > 1 ||
+            (text.match(/:\/\//g) || []).length > 1;
+          const url = !multiple && !/[\s\\]/.test(text) ? readAddress(text) : null;
+          if (!multiple && (!url || url.origin !== location.origin)) {
+            notice.textContent = '지금 연결한 주소와 달라서 넣지 않았습니다. 접속 코드만 넣어 주세요.';
             return;
           }
-          code = codeIn(url);
+          code = url ? codeIn(url) : undefined;
+          if (!code) {
+            notice.textContent = '주소에서 접속 코드를 하나로 확인할 수 없어 넣지 않았습니다. 접속 코드만 넣어 주세요.';
+            return;
+          }
         }
         if (!code) return;
         event.preventDefault();
@@ -179,7 +196,7 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
         field.dispatchEvent(new Event('input', { bubbles: true }));
       });
     }
-    help.firstElementChild.textContent = '「' + serverName + '」의 접속 코드 6자를 넣어 주세요';
+    help.firstElementChild.textContent = '「' + serverName + '」의 접속 코드를 넣어 주세요';
     """#
 
     /// Focuses the password field and reports what the page thinks about focus.

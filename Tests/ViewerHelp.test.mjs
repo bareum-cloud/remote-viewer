@@ -9,6 +9,8 @@ const examples = JSON.parse(readFileSync(new URL('./ViewerHelpAddresses.json', i
 
 // 두 호스트의 공개 소스에 있는 입력칸 속성. 양식과 입력칸의 id 는 둘이 같다.
 const codeField = {'data-i18n-placeholder': 'conn.authPlaceholder', autocomplete: 'current-password'};
+const differentAddress = '지금 연결한 주소와 달라서 넣지 않았습니다. 접속 코드만 넣어 주세요.';
+const noCode = '주소에서 접속 코드를 하나로 확인할 수 없어 넣지 않았습니다. 접속 코드만 넣어 주세요.';
 const passwordField = {autocomplete: 'off', placeholder: '비밀번호'};
 
 function login(attributes, origin = 'http://192.0.2.7:7444/') {
@@ -55,7 +57,7 @@ test('a code field gets one hint that follows the server name', () => {
   const page = login({...codeField, 'aria-describedby': 'host-description'});
   page.install('첫 이름');
   page.install('바꾼 이름');
-  assert.equal(page.form.help.firstElementChild.textContent, '「바꾼 이름」의 접속 코드 6자를 넣어 주세요');
+  assert.equal(page.form.help.firstElementChild.textContent, '「바꾼 이름」의 접속 코드를 넣어 주세요');
   assert.equal(page.values['aria-describedby'], 'host-description bareum-login-help');
 });
 
@@ -80,8 +82,8 @@ test('an address of the connected server gives its code, read the same way as th
     const result = page.paste(text);
     assert.equal(result.value, code ?? 'previous', text);
     assert.equal(result.edits, code ? 1 : 0, text);
-    assert.equal(result.prevented, code !== null || origin === null, text);
-    assert.equal(result.message === '', origin !== null, text);
+    assert.equal(result.prevented, true);
+    assert.equal(result.message, code ? '' : origin ? noCode : differentAddress);
   }
 });
 
@@ -89,14 +91,35 @@ test('a bare code is pasted whole and other text is left to the page', () => {
   const page = login(codeField);
   page.install('서버');
   assert.equal(page.paste('  a9B3c7\n').value, 'a9B3c7');
-  for (const text of ['bad code', 'a9B3c7d', 'http://192.0.2.7:7444/t/a9B-3c7', 'http://192.0.2.7:7444/?token=a9B+3c7']) {
-    assert.deepEqual(page.paste(text), {prevented: false, value: 'previous', edits: 0, message: ''}, text);
+  for (const text of ['bad code', 'arbitrary']) {
+    assert.deepEqual(page.paste(text), {prevented: false, value: 'previous', edits: 0, message: ''});
+  }
+  const legacy = 'a'.repeat(32);
+  assert.equal(page.paste(' ' + legacy + ' ').value === legacy, true);
+});
+
+test('addresses without a single usable code leave the field untouched', () => {
+  const page = login(codeField);
+  page.install('서버');
+  const address = 'http://192.0.2.7:7444';
+  const path = '/t/' + 'a'.repeat(6);
+  for (const text of [
+    '192.0.2.7:7444', address + '/t/invalid-code', address + '/?token=invalid+code',
+    address + '/?token=first&token=second',
+    address + path + '\n' + 'http://other.example:7444' + path,
+    address + path + ' ' + address + path,
+    'viewer.example other.example',
+  ]) {
+    assert.deepEqual(page.paste(text), {prevented: true, value: 'previous', edits: 0, message: noCode});
   }
 });
 
-test('an address of another server fills nothing and says so without the code', () => {
+test('an address with a different scheme, host, or port fills nothing', () => {
   for (const [origin, text] of [
     ['http://192.0.2.7:7444/', 'http://192.0.2.8:7444/t/Ab4c90'],
+    ['http://192.0.2.7:7444/', 'https://192.0.2.7:7444/t/' + 'a'.repeat(6)],
+    ['https://192.0.2.7:7444/', '192.0.2.7:7444/t/' + 'a'.repeat(6)],
+    ['http://192.0.2.7/', '192.0.2.7:80/t/' + 'a'.repeat(6)],
     ['http://192.0.2.7:7444/', 'http://192.0.2.7:7445/t/Ab4c90'],
     ['http://192.0.2.7:7444/', 'http://192.0.2.7/t/Ab4c90'],
     ['http://192.0.2.7:7444/', '192.0.2.7/t/Ab4c90'],
@@ -114,8 +137,22 @@ test('an address of another server fills nothing and says so without the code', 
     assert.equal(result.prevented, true, text);
     assert.equal(result.value, 'previous', text);
     assert.equal(result.edits, 0, text);
-    assert.match(result.message, /다른 서버/, text);
+    assert.equal(result.message, differentAddress);
     assert.doesNotMatch(result.message, /Ab4c90|a9B|192\.0\.2|my-mac/, text);
     assert.equal(page.paste('Ab4c90').message, '', '맞는 코드를 넣으면 알림을 지운다');
+  }
+});
+
+test('schemeless port 80 uses HTTPS and explicit default ports match', () => {
+  const sample = 'a'.repeat(6);
+  for (const [origin, address] of [
+    ['https://viewer.example:80/', 'viewer.example:80'],
+    ['https://viewer.example/', 'viewer.example:443'],
+    ['http://viewer.example/', 'http://viewer.example:80'],
+  ]) {
+    const page = login(codeField, origin);
+    page.install('서버');
+    const result = page.paste(address + '/t/' + sample);
+    assert.equal(result.value === sample && result.prevented && result.edits === 1 && result.message === '', true);
   }
 });

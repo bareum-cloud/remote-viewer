@@ -33,11 +33,13 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 
 ## First connection
 
-1. **Find the address on the computer you want to control.** Open TailRemote or CokacRemote there. Its window
-   shows an address. For a Tailscale address, which is the only kind CokacRemote has, both computers must be
-   connected to the same Tailscale network.
+1. **Set up the computer you want to control.** Follow the [TailRemote host setup](https://github.com/LewisOrton/tailremote#quick-start)
+   or [CokacRemote host setup](https://github.com/kstost/cokactail#download), then open the host app and copy the
+   address shown in its window. For a Tailscale address, both computers must be on the same Tailscale network,
+   with [HTTPS certificates enabled](https://tailscale.com/docs/how-to/set-up-https-certificates) for that network.
+   CokacRemote uses Tailscale addresses only.
 2. **Type that address** in the field at the top of Bareum Remote and press **연결** (Connect). If the address
-   contains an access code (`/t/CODE`), the app enters the code for you. To keep the server in the list, use
+   contains an access code (`/t/CODE` or `?token=`), the app enters the code for you. To keep the server in the list, use
    **서버 추가…** (Add server) instead, then double-click the entry. The list saves the address **without the
    code**, so you type the code when the sign-in form asks for it, usually only the first time.
 3. **Allow Accessibility** when the app asks. It connects by itself once the permission is on.
@@ -45,13 +47,15 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 
 | Host | What it asks for | Where to find it |
 |---|---|---|
-| TailRemote, **LAN / VPN** address | A 6-character access code. The sign-in form shows 「[server name]의 접속 코드 6자를 넣어 주세요」 | The last six characters of the LAN / VPN address in the TailRemote window on the computer you want to control |
+| TailRemote, **LAN / VPN** address | An access code | The six characters after `/t/` in the address shown in the TailRemote window on the computer you want to control |
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-You can also paste the whole LAN / VPN address into TailRemote's sign-in field and the app fills in just the
-code. It does this only for the address of the server you are connected to; for any other address it fills in
-nothing and says so.
+Older TailRemote addresses use a 32-character code. If the address contains `?token=`, enter the full code after it.
+
+You can also paste the whole LAN / VPN address into TailRemote's sign-in field. The app fills in the code when
+it can read a single code and the pasted address matches the scheme, host and port of the current connection.
+Otherwise it leaves the field unchanged and shows a message.
 
 ### Addresses
 
@@ -172,8 +176,15 @@ described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE), the same as the original. Every built app also carries the
-license, in `Contents/Resources/LICENSE`.
+[GNU Affero General Public License v3.0](LICENSE), the same as the original. Every built app includes
+`LICENSE` and `NOTICE` in `Contents/Resources/`.
 
-The software comes as is, with no warranty of any kind. You use it at your own risk. See sections 15 and 16 of
-the license.
+### Original disclaimer
+
+> CokacRemote Viewer is provided free of charge, "AS IS", without warranty of any kind, either express or implied. The software may contain bugs, errors, security vulnerabilities, or other defects and is not guaranteed to operate correctly, reliably, or securely under all circumstances.
+>
+> **Use this software entirely at your own risk.**
+>
+> To the maximum extent permitted by applicable law, the developers and contributors shall not be held liable for any damages or losses arising from the use of or inability to use this software, including but not limited to data loss, data corruption, privacy breaches, unauthorized access, unintended remote actions, system failures, financial losses, business interruptions, or any other direct, indirect, incidental, or consequential damages.
+>
+> Users are responsible for maintaining appropriate backups, implementing adequate security measures, and ensuring that the software is suitable for their intended use.

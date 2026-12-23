@@ -30,9 +30,11 @@ cd remote-viewer
 
 ## 처음 연결하기
 
-1. **조작할 컴퓨터에서 주소를 확인합니다.** 그 컴퓨터에서 TailRemote 나 CokacRemote 를 열면 창에 주소가 보입니다.
-   Tailscale 주소를 쓰려면 두 컴퓨터가 같은 Tailscale 네트워크에 연결되어 있어야 합니다. CokacRemote 는 Tailscale 주소만 씁니다.
-2. Bareum Remote 위쪽 칸에 **그 주소를 적고 「연결」을 누릅니다.** 주소에 접속 코드가 들어 있으면(`/t/코드`) 앱이 코드를
+1. **조작할 컴퓨터에 호스트를 설치합니다.** [TailRemote 설치 안내](https://github.com/LewisOrton/tailremote#quick-start)
+   또는 [CokacRemote 설치 안내](https://github.com/kstost/cokactail#download)를 따르고, 호스트 앱을 열어 창에 보이는 주소를
+   복사합니다. Tailscale 주소를 쓰려면 두 컴퓨터가 같은 Tailscale 네트워크에 연결되어 있어야 하며, 그 네트워크의
+   [HTTPS 인증서를 켜야 합니다](https://tailscale.com/docs/how-to/set-up-https-certificates). CokacRemote 는 Tailscale 주소만 씁니다.
+2. Bareum Remote 위쪽 칸에 **그 주소를 적고 「연결」을 누릅니다.** 주소에 접속 코드가 들어 있으면(`/t/코드` 또는 `?token=`) 앱이 코드를
    대신 넣습니다. 목록에 저장하려면 「서버 추가…」로 넣은 뒤 두 번 누릅니다. 목록에는 **코드를 뺀 주소만** 저장하므로
    로그인 화면이 물을 때 코드를 직접 넣어야 합니다. 보통 처음 한 번만 넣으면 됩니다.
 3. 앱이 물으면 **손쉬운 사용 권한을 켭니다.** 켜면 저절로 이어서 연결합니다.
@@ -40,12 +42,14 @@ cd remote-viewer
 
 | 호스트 | 묻는 것 | 어디서 찾나 |
 |---|---|---|
-| TailRemote 의 **LAN / VPN** 주소 | 접속 코드 6자. 로그인 화면에 「서버 이름」의 접속 코드 6자를 넣어 달라는 안내가 나옵니다 | 조작할 컴퓨터의 TailRemote 창에 보이는 LAN / VPN 주소의 맨 끝 6자입니다 |
+| TailRemote 의 **LAN / VPN** 주소 | 접속 코드 | 조작할 컴퓨터의 TailRemote 창에 보이는 주소에서 `/t/` 뒤의 6자입니다 |
 | TailRemote 의 **Tailscale** 주소 | 묻지 않습니다. 누가 연결할 수 있는지는 Tailscale 네트워크가 정합니다 | – |
 | CokacRemote | 원격 암호 | 그 컴퓨터의 CokacRemote 창이나 `cokacremote password` 명령으로 정한 암호 |
 
-TailRemote 의 로그인 칸에는 LAN / VPN 주소를 통째로 붙여 넣어도 됩니다. 코드만 입력됩니다. 지금 연결한 서버의 주소일
-때만 그렇고, 다른 주소는 넣지 않고 알려 줍니다.
+옛 TailRemote 주소의 접속 코드는 32자입니다. 주소에 `?token=` 이 있으면 그 뒤의 코드 전체를 넣습니다.
+
+TailRemote 의 로그인 칸에 LAN / VPN 주소를 통째로 붙여 넣을 수 있습니다. 스킴, 호스트, 포트가 지금 연결한 주소와 같고
+코드를 하나로 읽을 수 있으면 코드만 입력됩니다. 그 밖에는 입력칸 내용을 그대로 두고 알립니다.
 
 ### 주소
 
@@ -160,8 +164,15 @@ Bareum Remote 는 독립된 프로젝트입니다. **TailRemote · CokacRemote �
 
 ## 라이선스
 
-원본과 같은 [GNU Affero General Public License v3.0](LICENSE)입니다. 빌드한 앱에도 `Contents/Resources/LICENSE` 로
-들어갑니다.
+원본과 같은 [GNU Affero General Public License v3.0](LICENSE)입니다. 빌드한 앱의 `Contents/Resources/` 에
+`LICENSE` 와 `NOTICE` 가 함께 들어갑니다.
 
-이 소프트웨어는 있는 그대로 제공되며 어떤 보증도 없습니다. 사용에 따른 책임은 쓰는 사람에게 있습니다. 자세한 것은
-라이선스 15조와 16조에 있습니다.
+### 원본 무보증 고지
+
+> CokacRemote Viewer is provided free of charge, "AS IS", without warranty of any kind, either express or implied. The software may contain bugs, errors, security vulnerabilities, or other defects and is not guaranteed to operate correctly, reliably, or securely under all circumstances.
+>
+> **Use this software entirely at your own risk.**
+>
+> To the maximum extent permitted by applicable law, the developers and contributors shall not be held liable for any damages or losses arising from the use of or inability to use this software, including but not limited to data loss, data corruption, privacy breaches, unauthorized access, unintended remote actions, system failures, financial losses, business interruptions, or any other direct, indirect, incidental, or consequential damages.
+>
+> Users are responsible for maintaining appropriate backups, implementing adequate security measures, and ensuring that the software is suitable for their intended use.
