@@ -11,6 +11,17 @@ enum StreamMonitor {
       const delta = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a >= b ? a - b : null;
       let active = null, serial = 0, lastTick = performance.now();
 
+      const setRemoteDescription = proto.setRemoteDescription;
+      if (setRemoteDescription) proto.setRemoteDescription = async function (description) {
+        const s = active;
+        const result = await setRemoteDescription.call(this, description);
+        if (active?.pc === this) {
+          active.log('setRemoteDescription completed');
+          if (active === s && description?.type === 'answer') s.answeredAt ??= performance.now();
+        }
+        return result;
+      };
+
       function inputOpen(s) {
         return s?.pc.connectionState === 'connected' && s.channel.readyState === 'open';
       }
@@ -336,7 +347,26 @@ enum StreamMonitor {
       });
       // close() 는 상태 이벤트를 내지 않을 수 있고, 영상 소스 교체도 별도로 확인한다.
       setInterval(inputChanged, 200);
+      let help;
       setInterval(() => {
+        const pc = active?.pc;
+        const showHelp = pc?.connectionState === 'new' && performance.now() - active.answeredAt >= 5000;
+        if (showHelp && !active.waitLogged) {
+          active.waitLogged = true;
+          active.log('connection wait 5s signaling=' + pc.signalingState +
+              ' ice=' + pc.iceConnectionState + ' gathering=' + pc.iceGatheringState);
+        }
+        if (showHelp && !help) {
+          const card = document.getElementById('connection')?.querySelector('.connectionCard');
+          if (card) {
+            help = document.createElement('p');
+            help.id = 'bareum-connection-help';
+            help.style.cssText = 'max-width:260px;color:inherit;word-break:keep-all;margin:0;font-size:13px;line-height:1.5';
+            help.textContent = '연결이 시작되지 않았습니다. 로컬 네트워크 허용 창이 떴다면 허용해 주세요. 그런 다음 새로고침을 눌러 주세요. (시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크)';
+            card.append(help);
+          }
+        }
+        if (help) help.hidden = !showHelp;
         // No connection to watch: keep the clock current, so the first tick of the next
         // connection does not report the wait as a timer delay.
         if (!active) { lastTick = performance.now(); return; }

@@ -107,6 +107,51 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     })();
     """
 
+    /// 로그인 상태 보고와 별도로 실행한다. 이름은 WebKit 인자로 받아 화면에 글자로만 넣는다.
+    static let loginHelpScript = #"""
+    const form = document.getElementById('authForm');
+    const field = document.getElementById('authToken');
+    if (!form || !form.contains(field)) return;
+
+    let help = form.querySelector('#bareum-login-help');
+    if (!help) {
+      help = document.createElement('div');
+      help.id = 'bareum-login-help';
+      help.style.cssText = 'max-width:260px;color:inherit;word-break:keep-all;overflow-wrap:anywhere;font-size:13px;line-height:1.5';
+      help.append(document.createElement('strong'));
+      const detail = document.createElement('p');
+      detail.style.margin = '4px 0 0';
+      detail.style.whiteSpace = 'pre-line';
+      detail.textContent = '그 컴퓨터의 TailRemote 창에 나오는 주소 맨 끝 6자입니다.\n예) http://…:7444/t/○○○○○○\n주소를 통째로 붙여 넣어도 됩니다.\n보통 처음 한 번만 넣으면 됩니다.';
+      help.append(detail);
+      form.prepend(help);
+      const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
+
+      function pastedCode(text) {
+        if (/^[a-z0-9]{6}$/i.test(text)) return text;
+        let code;
+        try {
+          const url = new URL(text.includes('://') ? text : 'https://' + text);
+          if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return;
+          const path = decodeURIComponent(url.pathname);
+          if (/^\/t\//i.test(path)) code = path.slice(3).split('/').find(Boolean);
+          code ??= [...url.searchParams].find(([key]) => key.toLowerCase() === 'token')?.[1];
+        } catch { return; }
+        code = code?.trim();
+        return /^[a-z0-9]+$/i.test(code ?? '') ? code : undefined;
+      }
+      field.addEventListener('paste', event => {
+        const code = pastedCode(event.clipboardData?.getData('text/plain').trim() ?? '');
+        if (!code) return;
+        event.preventDefault();
+        field.value = code;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    help.firstElementChild.textContent = '「' + serverName + '」의 접속 코드 6자를 넣어 주세요';
+    """#
+
     /// Focuses the password field and reports what the page thinks about focus.
     static let focusLoginScript = """
     (function () {

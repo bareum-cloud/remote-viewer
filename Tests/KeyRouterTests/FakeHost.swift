@@ -10,7 +10,7 @@ final class FakeHost {
         let body: String
     }
 
-    static let code = "Zx9-Qw"
+    static let code = "Ab4c90"
 
     private let listener: NWListener
     private let queue = DispatchQueue(label: "fake-host")
@@ -83,6 +83,7 @@ final class FakeHost {
                 extra = "Set-Cookie: fake=yes; Path=/; Max-Age=31536000; HttpOnly\r\n"
             } else {
                 status = "401 Unauthorized"
+                body = request.body == "limited" ? "Too many attempts" : "Invalid access code"
             }
         default:
             break
@@ -93,7 +94,9 @@ final class FakeHost {
     private static let page = """
     <!doctype html><title>Fake</title>
     <main id="viewer"><div id="stage" tabindex="0"><video id="screen"></video></div></main>
-    <div id="connection"><form id="authForm" hidden><input id="authToken" type="password"><button>Connect</button></form></div>
+    <div id="connection"><div class="connectionCard"><form id="authForm" hidden>
+      <input id="authToken" type="password"><button>Connect</button><p id="authError" hidden></p>
+    </form></div></div>
     <script>
     window.keys = [];
     var session = null, $ = function (id) { return document.getElementById(id); };
@@ -133,9 +136,19 @@ final class FakeHost {
     }
     $('authForm').onsubmit = function (e) {
       e.preventDefault();
-      fetch('/api/auth', { method: 'POST', body: $('authToken').value }).then(function (r) {
-        $('authToken').value = '';
-        if (r.ok) load();
+      const error = $('authError');
+      error.hidden = true;
+      fetch('/api/auth', { method: 'POST', body: $('authToken').value }).then(async function (r) {
+        if (r.ok) {
+          $('authToken').value = '';
+          load();
+        } else {
+          error.textContent = await r.text();
+          error.hidden = false;
+        }
+      }, function () {
+        error.textContent = 'Disconnected';
+        error.hidden = false;
       });
     };
     window.addEventListener('pagehide', function () {

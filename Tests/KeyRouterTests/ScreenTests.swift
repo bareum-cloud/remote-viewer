@@ -197,7 +197,8 @@ final class ScreenTests: XCTestCase {
             try shoot(viewer.window, "connecting", frame: true)
             let end = Date().addingTimeInterval(10)
             while viewer.current?.loginShowing != true, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
-            XCTAssertEqual(viewer.window.subtitle, ViewerController.codeHint)
+            XCTAssertEqual(viewer.current?.loginShowing, true)
+            XCTAssertEqual(viewer.window.subtitle, "")
             try shoot(viewer.window, "toolbar", frame: true)
             viewer.disconnect()
             while !viewer.leaving.isEmpty { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
