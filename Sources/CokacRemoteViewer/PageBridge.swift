@@ -158,17 +158,21 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
       const card = connection?.querySelector('.connectionCard');
       if (!card) return;
       const auth = document.getElementById('authForm');
-      const video = document.getElementById('screen');
-      let timer = null, help, firstFrame = false;
+      const updateButton = document.getElementById('updateButton');
+      let installing = updateButton?.dataset.state === 'installing';
+      let timer = null, help;
       function waiting() {
-        return !connection.hidden && (!auth || auth.hidden) &&
+        // 호스트는 영상이 재생되면 카드를 닫는다. 재연결 때는 이전 영상이 남을 수 있다.
+        return !installing && !connection.hidden && (!auth || auth.hidden) &&
           !connection.classList.contains('failed');
       }
-      const videoReady = () => video?.readyState >= 2 && video.videoWidth > 0;
-      function update() {
-        const pending = waiting();
-        firstFrame = pending && (firstFrame || videoReady());
-        if (!pending || firstFrame) {
+      function update(changes = []) {
+        if (changes.some(change => change.target === updateButton)) {
+          installing = updateButton.dataset.state === 'installing';
+        }
+        // 설치 대기가 시간 초과로 끝나도 호스트 버튼에는 이전 상태가 남는다.
+        if (connection.classList.contains('failed')) installing = false;
+        if (!waiting()) {
           clearTimeout(timer);
           timer = null;
           if (help) help.hidden = true;
@@ -177,7 +181,7 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
         if (timer !== null || (help && !help.hidden)) return;
         timer = setTimeout(() => {
           timer = null;
-          if (!waiting() || videoReady()) return;
+          if (!waiting()) return;
           if (!help) {
             help = document.createElement('p');
             help.id = 'bareum-connection-help';
@@ -192,7 +196,7 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
       const observer = new MutationObserver(update);
       observer.observe(connection, {attributeFilter: ['hidden', 'class']});
       if (auth) observer.observe(auth, {attributeFilter: ['hidden']});
-      for (const name of ['loadeddata', 'playing', 'resize']) video?.addEventListener(name, update);
+      if (updateButton) observer.observe(updateButton, {attributeFilter: ['data-state']});
       update();
     })();
     """#

@@ -40,14 +40,18 @@ test('pasted codes and the shared address examples replace the entire field sync
   }
 });
 
-function connectionPage({loginForm = true} = {}) {
+function connectionPage({loginForm = true, updateState} = {}) {
   const auth = {hidden: false};
+  const updateButton = updateState === undefined ? null : {dataset: {state: updateState}};
+  const subtitle = {hidden: true};
   const video = Object.assign(new EventTarget(), {readyState: 0, videoWidth: 0});
   const card = {append: help => { card.help = help; }};
   const connection = {hidden: false, classList: new Set(), querySelector: () => card};
   connection.classList.contains = name => connection.classList.has(name);
   const document = {
-    getElementById: id => ({connection, authForm: loginForm ? auth : null, screen: video})[id],
+    getElementById: id => ({
+      connection, authForm: loginForm ? auth : null, screen: video, updateButton, connectionSub: subtitle
+    })[id],
     createElement: () => ({style: {}})
   };
   let now = 0, nextID = 0, update = () => {}, logs = 0;
@@ -70,7 +74,14 @@ function connectionPage({loginForm = true} = {}) {
       callback();
     }
   }
-  return {auth, video, card, connection, update, advance, observed, logs: () => logs};
+  function change(target, attributeName, value) {
+    if (attributeName === 'data-state') target.dataset.state = value;
+    else target[attributeName] = value;
+    if (observed.get(target)?.attributeFilter.includes(attributeName)) {
+      update([{target, attributeName}]);
+    }
+  }
+  return {auth, video, card, connection, updateButton, subtitle, change, update, advance, observed, logs: () => logs};
 }
 
 test('the 15-second wait begins when the login form hides and ends at the first frame', () => {
@@ -87,7 +98,7 @@ test('the 15-second wait begins when the login form hides and ends at the first 
   assert.equal(page.logs(), 1);
   page.video.readyState = 2;
   page.video.videoWidth = 1280;
-  page.video.dispatchEvent(new Event('loadeddata'));
+  page.change(page.connection, 'hidden', true);
   assert.equal(page.card.help.hidden, true);
   page.advance(15000);
   assert.equal(page.logs(), 1);
@@ -123,5 +134,63 @@ test('the initial connection also waits 15 seconds when no login form is present
   assert.equal(page.card.help.hidden, false);
   page.connection.hidden = true;
   page.update();
+  assert.equal(page.card.help.hidden, true);
+});
+
+test('an initial connection during installation leaves the host its full retry window', () => {
+  const page = connectionPage({loginForm: false, updateState: 'installing'});
+  page.subtitle.hidden = false;
+  page.advance(45000);
+  assert.equal(page.card.help, undefined);
+  assert.equal(page.logs(), 0);
+
+  page.change(page.updateButton, 'data-state', 'idle');
+  page.change(page.connection, 'hidden', true);
+  page.change(page.connection, 'hidden', false);
+  page.advance(10000);
+  page.change(page.updateButton, 'data-state', 'idle');
+  page.advance(4999);
+  assert.equal(page.card.help, undefined);
+  page.advance(1);
+  assert.equal(page.card.help.hidden, false, '일반 진단이 보여도 안내한다');
+});
+
+test('installation cancels a pending hint and hides one that is already visible', () => {
+  for (const elapsed of [10000, 15000]) {
+    const page = connectionPage({loginForm: false, updateState: 'idle'});
+    page.advance(elapsed);
+    page.change(page.updateButton, 'data-state', 'installing');
+    page.advance(45000);
+    assert.notEqual(page.card.help?.hidden, false);
+    assert.equal(page.logs(), elapsed === 15000 ? 1 : 0);
+  }
+});
+
+test('a timed-out installation does not suppress a later retry until a fresh install report', () => {
+  const page = connectionPage({loginForm: false, updateState: 'installing'});
+  page.connection.classList.add('failed');
+  page.update();
+  page.advance(45000);
+  page.connection.classList.delete('failed');
+  page.update();
+  page.advance(15000);
+  assert.equal(page.card.help?.hidden, false);
+  page.change(page.updateButton, 'data-state', 'installing');
+  assert.equal(page.card.help.hidden, true);
+  assert.equal(page.logs(), 1);
+});
+
+test('a previous frame does not suppress the hint during reconnection', () => {
+  const page = connectionPage({loginForm: false});
+  page.change(page.connection, 'hidden', true);
+  page.video.readyState = 2;
+  page.video.videoWidth = 1280;
+  page.change(page.connection, 'hidden', false);
+  page.video.readyState = 0;
+  page.video.videoWidth = 0;
+  page.video.dispatchEvent(new Event('resize'));
+  page.advance(15000);
+  assert.equal(page.card.help?.hidden, false);
+  page.change(page.connection, 'hidden', true);
   assert.equal(page.card.help.hidden, true);
 });
