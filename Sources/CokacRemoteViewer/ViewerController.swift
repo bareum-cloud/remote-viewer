@@ -14,6 +14,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     private(set) var current: RemoteSession?
     var currentID: Int? { current?.id }
+    var currentName: String? { target?.name }
     /// 목록이 아니라 연결의 화면을 보이는 중.
     private(set) var screenVisible = false
     private(set) var leaving: [RemoteSession] = []
@@ -21,6 +22,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private let capture: KeyCapture
     private let dataStore: WKWebsiteDataStore
     private let isThisMac: (String) -> Bool
+    private let requestLocalNetwork: () -> Void
+    private var requestedLocalNetwork = false
     private let clipboard: NSPasteboard
     private let toolbar = RemoteToolbar()
     private let cover = ConnectingView()
@@ -34,12 +37,14 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     init(store: ServerStore = ServerStore(), capture: KeyCapture = .shared,
          dataStore: WKWebsiteDataStore = .default(), clipboard: NSPasteboard = .general,
-         isThisMac: @escaping (String) -> Bool = { ThisMac.isSelf($0) }) {
+         isThisMac: @escaping (String) -> Bool = { ThisMac.isSelf($0) },
+         requestLocalNetwork: @escaping () -> Void = LocalNetworkPrivacy.request) {
         self.store = store
         self.capture = capture
         self.dataStore = dataStore
         self.clipboard = clipboard
         self.isThisMac = isThisMac
+        self.requestLocalNetwork = requestLocalNetwork
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
         list = ServerListView(frame: frame)
         window = NSWindow(contentRect: frame,
@@ -100,7 +105,13 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func showWindow() {
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
-        if !screenVisible { moveFocusToList() }
+        if !screenVisible {
+            moveFocusToList()
+            if !requestedLocalNetwork {
+                requestedLocalNetwork = true
+                requestLocalNetwork()
+            }
+        }
         updateViewerFocus()
     }
 
@@ -150,9 +161,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         window.subtitle = subtitle(waiting: waiting)
     }
 
-    static let codeHint = "처음 한 번만 — 그 컴퓨터의 TailRemote 주소 맨 끝 6자를 넣어 주세요"
-
-    /// 모든 키가 원격으로 간다는 약속을 지키지 못하는 때를 먼저 알리고, 그다음이 접속 코드 안내다.
+    /// 키가 원격으로 가지 않는 상태와 웹 화면을 기다리는 상태를 알린다.
     private func subtitle(waiting: Bool) -> String {
         switch capture.status {
         case .needsPermission:
@@ -163,8 +172,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             let holder = capture.secureInputHolder ?? "다른 앱"
             return "⚠︎ \(holder)이(가) 보안 입력을 켜 두어 이 Mac의 전역 단축키가 먼저 동작할 수 있습니다"
         case .armed, .localScreen, .released, .inactive:
-            if waiting { return "연결하는 중…" }
-            return screenVisible && current?.loginShowing == true ? Self.codeHint : ""
+            return waiting ? "연결하는 중…" : ""
         }
     }
 
@@ -379,9 +387,11 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         list.show(servers: store.servers, recent: store.recent)
         // 붙어 있는 서버를 고쳤으면 이름과 한/영 방식을 바로 쓴다.
         if let origin = current?.origin.absoluteString, let saved = store.server(address: origin) {
+            let nameChanged = target?.name != saved.name
             target?.name = saved.name
             target?.languageKey = saved.languageKey
             capture.languageKey = saved.languageKey
+            if nameChanged { current?.refreshLoginHelp() }
         }
         refresh()
     }

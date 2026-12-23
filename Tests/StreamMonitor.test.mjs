@@ -25,7 +25,13 @@ function setup(rvfc = true) {
   const channel = Object.assign(new EventTarget(), {label:'input', readyState:'open', bufferedAmount:0, send:msg=>sent.push(msg)});
   class Peer extends EventTarget {
     connectionState='connected';
+    signalingState='stable';
+    iceConnectionState='checking';
+    iceGatheringState='complete';
     createDataChannel(label) { return label === 'input' ? channel : {label}; }
+    async setRemoteDescription(description) {
+      if (description.type !== 'answer') throw new Error('invalid answer');
+    }
     getReceivers() { return [{track}]; }
     async getStats() { return new Map([['v',{...stats,timestamp:now}]]); }
   }
@@ -55,6 +61,17 @@ function setup(rvfc = true) {
           attachments:()=>attachments, fire:name=>listeners[name]({target:video})};
 }
 const idle = {bytes:0,received:0,decoded:0,shown:0,clock:0};
+
+test('connection diagnostics log a successful remote description and only state at the timeout', async () => {
+  const m = setup();
+  await assert.rejects(m.pc.setRemoteDescription({type: 'wrong'}), /invalid answer/);
+  assert.ok(!m.logs.some(line => line.includes('setRemoteDescription')));
+  await m.pc.setRemoteDescription({type: 'answer', sdp: 'sample payload'});
+  m.window.trvLogConnectionWait();
+  assert.equal(m.logs.at(-2), 'pc1 setRemoteDescription completed');
+  assert.equal(m.logs.at(-1), 'connection wait 15s signaling=stable ice=checking gathering=complete');
+  assert.ok(!m.logs.some(line => line.includes('sample payload')));
+});
 
 test('static screen remains idle, one input without media prompts a single keyframe', async()=>{
   const m=setup();

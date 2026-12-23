@@ -87,6 +87,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: PageBridge.stateScript,
                                            injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        content.addUserScript(WKUserScript(source: PageBridge.connectionHelpScript,
+                                           injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -192,7 +194,13 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             loginShowing = body["login"] as? Bool == true
             if body["connected"] as? Bool == true { code = nil } // 쿠키로 들어가 코드가 필요 없었다.
             owner?.sessionChanged(self)
-            if loginShowing { focusLoginField(); submitCodeOnce() } else if wasLogin { leaveLoginField() }
+            if loginShowing {
+                refreshLoginHelp()
+                focusLoginField()
+                submitCodeOnce()
+            } else if wasLogin {
+                leaveLoginField()
+            }
         case PageBridge.clipboardHandler:
             if let text = body["text"] as? String, text.utf8.count <= 16 * 1024 * 1024 {
                 owner?.writeClipboard(text)
@@ -202,6 +210,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         default:
             break
         }
+    }
+
+    func refreshLoginHelp() {
+        guard isCurrent, loginShowing, let serverName = owner?.currentName else { return }
+        webView.callAsyncJavaScript(PageBridge.loginHelpScript, arguments: ["serverName": serverName],
+                                    in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     private func submitCodeOnce() {

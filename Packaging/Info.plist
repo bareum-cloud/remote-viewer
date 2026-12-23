@@ -24,7 +24,7 @@
     <key>CFBundleShortVersionString</key>
     <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>11</string>
+    <string>12</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSApplicationCategoryType</key>
@@ -35,6 +35,8 @@
     <string>NSApplication</string>
     <key>NSSupportsAutomaticTermination</key>
     <false/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>같은 네트워크에 있는 컴퓨터의 원격 화면을 연결하려면 로컬 네트워크 접근이 필요합니다.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <!-- Direct Network (LAN / VPN) mode serves the viewer over plain http://<LAN IP>:<port> -->

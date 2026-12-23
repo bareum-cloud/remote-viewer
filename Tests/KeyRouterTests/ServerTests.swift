@@ -34,6 +34,16 @@ final class HostAddressTests: XCTestCase {
         XCTAssertNil(HostAddress.parse("http://192.0.2.7:7444/t/")?.code)
     }
 
+    func testSharedLoginHelpAddresses() throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("ViewerHelpAddresses.json")
+        let examples = try JSONDecoder().decode([[String?]].self, from: Data(contentsOf: fixture))
+        for example in examples {
+            let text = try XCTUnwrap(example[0])
+            XCTAssertEqual(HostAddress.parse(text)?.code, example[1], text)
+        }
+    }
+
     func testRefusesThisMac() {
         let names: Set<String> = ["my-mac", "my-mac.local"]
         let local: Set<String> = ["127.0.0.1", "192.0.2.10", "100.64.0.1", "fe80::1"]

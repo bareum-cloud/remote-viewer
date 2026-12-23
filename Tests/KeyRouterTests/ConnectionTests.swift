@@ -40,9 +40,11 @@ final class ConnectionTests: XCTestCase {
         viewer = nil
     }
 
-    private func makeViewer(isThisMac: @escaping (String) -> Bool = { _ in false }) -> ViewerController {
+    private func makeViewer(isThisMac: @escaping (String) -> Bool = { _ in false },
+                            requestLocalNetwork: @escaping () -> Void = {}) -> ViewerController {
         let made = ViewerController(store: ServerStore(file: folder.appendingPathComponent("servers.json")), capture: capture,
-                                    dataStore: .nonPersistent(), clipboard: clipboard, isThisMac: isThisMac)
+                                    dataStore: .nonPersistent(), clipboard: clipboard, isThisMac: isThisMac,
+                                    requestLocalNetwork: requestLocalNetwork)
         capture.onForward = { [weak made] script, release in made?.forward(script, release: release) }
         capture.onStateChange = { [weak made] in made?.captureStateChanged() }
         return made
@@ -175,7 +177,10 @@ final class ConnectionTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
         XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), ["wrong"])
         XCTAssertEqual(viewer.current?.loginShowing, true)
-        XCTAssertEqual(viewer.window.subtitle, ViewerController.codeHint)
+        let page = try XCTUnwrap(viewer.current?.webView)
+        XCTAssertEqual(js("document.querySelectorAll('#authForm #bareum-login-help').length", in: page) as? Int, 1)
+        XCTAssertEqual(js("$('authError').textContent", in: page) as? String, "Invalid access code")
+        XCTAssertEqual(js("$('authError').hidden", in: page) as? Bool, false)
         focus()
         XCTAssertFalse(capture.armed, "로그인 양식에서는 이 Mac 이 키를 받아야 한다")
 
@@ -185,6 +190,82 @@ final class ConnectionTests: XCTestCase {
         viewer.disconnect()
         XCTAssertFalse(secureInputOn)
         XCTAssertEqual(viewer.window.subtitle, "")
+    }
+
+    func testLoginHelpEscapesNameAndSurvivesHostErrorsAndRepeatedState() throws {
+        let name = "<b>시험</b> \" \\ \n 이 줄"
+        var server = Server(name: name, address: host.origin.absoluteString)
+        viewer.connect(server: server)
+        wait("로그인 양식") { self.viewer.current?.loginShowing == true }
+        let session = try XCTUnwrap(viewer.current)
+        let page = session.webView
+        let title = "「\(name)」의 접속 코드 6자를 넣어 주세요"
+        XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String, title)
+        XCTAssertEqual(js("$('bareum-login-help')?.querySelector('b') === null", in: page) as? Bool, true)
+        XCTAssertEqual(js("$('authToken').getAttribute('aria-describedby')", in: page) as? String, "bareum-login-help")
+
+        _ = js("$('authToken').value = 'limited'; $('authForm').requestSubmit(); true", in: page)
+        wait("호스트 제한 문구") { self.js("$('authError').textContent", in: page) as? String == "Too many attempts" }
+        session.receive(PageBridge.stateHandler, ["login": true, "generation": 7])
+        XCTAssertEqual(js("document.querySelectorAll('#bareum-login-help').length", in: page) as? Int, 1)
+        XCTAssertEqual(js("$('authError').hidden", in: page) as? Bool, false)
+        XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String, title)
+
+        _ = js("window.fetch = () => Promise.reject(new TypeError()); $('authForm').requestSubmit(); true", in: page)
+        wait("호스트 끊김 문구") { self.js("$('authError').textContent", in: page) as? String == "Disconnected" }
+        XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String, title)
+
+        server.name = "새 이름"
+        try viewer.store.save(server)
+        XCTAssertTrue(viewer.window.title.hasPrefix(server.name))
+        XCTAssertEqual(js("$('bareum-login-help')?.firstElementChild.textContent", in: page) as? String,
+                       "「새 이름」의 접속 코드 6자를 넣어 주세요")
+        XCTAssertEqual(js("document.querySelectorAll('#bareum-login-help').length", in: page) as? Int, 1)
+
+        _ = js("$('authToken').remove(); $('bareum-login-help')?.remove(); $('authForm').hidden = true; true", in: page)
+        wait("양식이 닫힌 상태") { self.viewer.current?.loginShowing == false }
+        _ = js("$('authForm').hidden = false; true", in: page)
+        wait("입력칸이 없어도 로그인 상태를 알림") { self.viewer.current?.loginShowing == true }
+        XCTAssertEqual(js("$('bareum-login-help') === null", in: page) as? Bool, true)
+        XCTAssertFalse(capture.armed)
+    }
+
+    func testPastingAddressAfterWrongCodeReplacesWholeFieldWithoutLoggingIt() throws {
+        viewer.connect(text: host.origin.absoluteString + "?token=wrong")
+        wait("로그인 양식") { self.viewer.current?.loginShowing == true }
+        let page = try XCTUnwrap(viewer.current?.webView)
+        wait("잘못된 코드") { self.js("!$('authError').hidden", in: page) as? Bool == true }
+        XCTAssertEqual(js("$('authToken').value", in: page) as? String, "wrong")
+        XCTAssertEqual(js("""
+        (() => {
+          const field = $('authToken'), data = new DataTransfer();
+          data.setData('text/plain', 'http://other.example:7444/T/Ab4c90');
+          let edits = 0;
+          field.addEventListener('input', () => edits++);
+          field.setSelectionRange(2, 2);
+          const event = new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true});
+          field.dispatchEvent(event);
+          return event.defaultPrevented && edits === 1 && field.value === 'Ab4c90';
+        })()
+        """, in: page) as? Bool, true)
+        _ = js("$('authForm').requestSubmit(); true", in: page)
+        wait("붙여넣은 코드로 원격 화면 연결") { self.viewer.current?.remoteShowing == true }
+        Log.flush()
+        let log = try String(contentsOf: Log.url, encoding: .utf8)
+        XCTAssertFalse(log.contains(FakeHost.code))
+    }
+
+    func testLocalNetworkRequestRunsOnceAndDoesNotGateConnection() {
+        var requests = 0
+        viewer = makeViewer(requestLocalNetwork: { requests += 1 })
+        defer { viewer.window.orderOut(nil) }
+        XCTAssertEqual(requests, 0)
+        viewer.showWindow()
+        viewer.showWindow()
+        XCTAssertEqual(requests, 1)
+        viewer.connect(text: host.origin.absoluteString)
+        wait("확인 결과 없이도 로그인 양식") { self.viewer.current?.loginShowing == true }
+        XCTAssertEqual(requests, 1)
     }
 
     /// 양식이 뜨기 전에 끊으면 메모리의 코드도 사라지고, 다음 연결에 쓰이지 않는다.

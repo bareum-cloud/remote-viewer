@@ -11,6 +11,18 @@ enum StreamMonitor {
       const delta = (a, b) => Number.isFinite(a) && Number.isFinite(b) && a >= b ? a - b : null;
       let active = null, serial = 0, lastTick = performance.now();
 
+      window.trvLogConnectionWait = () => {
+        const pc = active?.pc;
+        log('connection wait 15s signaling=' + (pc?.signalingState ?? 'none') +
+            ' ice=' + (pc?.iceConnectionState ?? 'none') + ' gathering=' + (pc?.iceGatheringState ?? 'none'));
+      };
+      const setRemoteDescription = proto.setRemoteDescription;
+      if (setRemoteDescription) proto.setRemoteDescription = async function (description) {
+        const result = await setRemoteDescription.call(this, description);
+        if (active?.pc === this) active.log('setRemoteDescription completed');
+        return result;
+      };
+
       function inputOpen(s) {
         return s?.pc.connectionState === 'connected' && s.channel.readyState === 'open';
       }

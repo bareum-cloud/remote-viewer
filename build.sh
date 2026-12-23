@@ -3,14 +3,23 @@
 #   ./build.sh                                  # 임시 서명(-)
 #   ./build.sh "서명 신원 이름"                  # 그 인증서로 서명
 #   ./build.sh "서명 신원 이름" <키체인 경로>     # 전용 키체인에 든 인증서로 서명
+#   ./build.sh --local-network-test             # 별도 앱과 자료 폴더로 로컬 네트워크 허용을 시험
 # 임시 서명은 빌드할 때마다 달라져서 손쉬운 사용 권한을 다시 켜야 한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-identity="${1:--}"
-keychain="${2:-}"
 # shellcheck source=Packaging/app.env
 source Packaging/app.env
+swift_flags=()
+if [[ "${1:-}" == --local-network-test ]]; then
+    shift
+    APP_NAME="$APP_NAME Local Network Test"
+    BUNDLE_ID="$BUNDLE_ID.local-network-test"
+    DATA_FOLDER="$DATA_FOLDER-LocalNetworkTest"
+    swift_flags=(-Xswiftc -DLOCAL_NETWORK_TEST)
+fi
+identity="${1:--}"
+keychain="${2:-}"
 
 # Command Line Tools 만 골라져 있어도 Xcode 가 있으면 그것을 쓴다.
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
@@ -18,7 +27,7 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]
 fi
 
 arch="${ARCH:-$(uname -m)}"
-swift build -c release --arch "$arch"
+swift build -c release --arch "$arch" ${swift_flags[@]+"${swift_flags[@]}"}
 bin_dir="$(swift build -c release --arch "$arch" --show-bin-path)"
 
 # 새 폴더에 온전히 만든 뒤에만 자리를 바꾼다. 앞 빌드는 지우지 않고 build/previous/ 로 옮긴다.
