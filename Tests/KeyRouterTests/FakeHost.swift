@@ -8,6 +8,7 @@ final class FakeHost {
         let method: String
         let path: String
         let body: String
+        let cookie: String
     }
 
     static let code = "Ab4c90"
@@ -18,12 +19,14 @@ final class FakeHost {
     private var log: [Request] = []
     private var sessions = 0
     private let password: Bool
+    private let probeStatus: String?
 
     var requests: [Request] { lock.withLock { log } }
     var origin: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
 
     /// `delay`: 첫 페이지를 이만큼 늦게 준다. `password`: 접속 코드가 아니라 암호를 묻는 CokacRemote 모양의 양식을 준다.
-    init(delay: TimeInterval = 0, password: Bool = false) throws {
+    init(delay: TimeInterval = 0, password: Bool = false, probeStatus: String? = nil) throws {
+        self.probeStatus = probeStatus
         self.password = password
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -45,11 +48,11 @@ final class FakeHost {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
             guard let self, error == nil else { return connection.cancel() }
             let all = buffer + (data ?? Data())
-            if let (request, cookie) = Self.parse(all) {
+            if let request = Self.parse(all) {
                 self.lock.withLock { self.log.append(request) }
                 let wait = request.path == "/" ? delay : 0
                 self.queue.asyncAfter(deadline: .now() + wait) {
-                    connection.send(content: self.answer(request, cookie: cookie), completion: .contentProcessed { _ in connection.cancel() })
+                    connection.send(content: self.answer(request), completion: .contentProcessed { _ in connection.cancel() })
                 }
             } else if done {
                 connection.cancel()
@@ -59,7 +62,7 @@ final class FakeHost {
         }
     }
 
-    private static func parse(_ data: Data) -> (Request, String)? {
+    private static func parse(_ data: Data) -> Request? {
         guard let text = String(data: data, encoding: .utf8), let end = text.range(of: "\r\n\r\n") else { return nil }
         let lines = text[..<end.lowerBound].components(separatedBy: "\r\n")
         func header(_ name: String) -> String {
@@ -68,10 +71,10 @@ final class FakeHost {
         let body = String(text[end.upperBound...])
         guard body.utf8.count >= Int(header("content-length").trimmingCharacters(in: .whitespaces)) ?? 0 else { return nil }
         let first = lines[0].split(separator: " ").map(String.init)
-        return (Request(method: first[0], path: first[1], body: body), header("cookie"))
+        return Request(method: first[0], path: first[1], body: body, cookie: header("cookie"))
     }
 
-    private func answer(_ request: Request, cookie: String) -> Data {
+    private func answer(_ request: Request) -> Data {
         var status = "200 OK", type = "application/json", extra = "", body = "{}"
         switch (request.method, request.path) {
         case ("GET", "/"):
@@ -79,8 +82,12 @@ final class FakeHost {
             body = Self.page
             if password { body = body.replacingOccurrences(of: Self.codeField, with: Self.passwordField) }
         case ("GET", "/api/status"):
+            if let probeStatus {
+                status = probeStatus
+                extra = "Location: /redirected\r\nSet-Cookie: probe=yes; Path=/\r\n"
+            }
             sessions += 1
-            body = "{\"ok\":\(cookie.contains("fake=yes")),\"id\":\"s\(sessions)\"}"
+            body = "{\"ok\":\(request.cookie.contains("fake=yes")),\"id\":\"s\(sessions)\"}"
         case ("POST", "/api/auth"):
             if request.body == Self.code {
                 extra = "Set-Cookie: fake=yes; Path=/; Max-Age=31536000; HttpOnly\r\n"

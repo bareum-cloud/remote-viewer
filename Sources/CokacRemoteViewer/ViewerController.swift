@@ -70,6 +70,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         _ = window.setFrameAutosaveName("MainWindow")
 
         wireList()
+        list.probe.onChange = { [weak list] in list?.showProbeStatuses($0) } // Bareum
         toolbar.onDisconnect = { [weak self] in self?.disconnect() }
         toolbar.onReload = { [weak self] in self?.reload() }
         toolbar.onPick = { [weak self] server in self?.connect(server: server) }
@@ -81,6 +82,10 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         refresh()
 
         let center = NotificationCenter.default
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                     NSApplication.didHideNotification, NSApplication.didUnhideNotification] { // Bareum
+            center.addObserver(self, selector: #selector(windowFocusChanged(_:)), name: name, object: NSApp) // Bareum
+        } // Bareum
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
             center.addObserver(self, selector: #selector(windowFocusChanged(_:)), name: name, object: nil)
@@ -124,6 +129,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     /// Keys are captured only while the window showing the page is the key window.
     private func updateViewerFocus() {
         capture.setViewerFocused(window.isKeyWindow && !window.isMiniaturized && window.occlusionState.contains(.visible))
+        updateProbes() // Bareum
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -139,6 +145,12 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         Log.write("viewer visible=\(window.occlusionState.contains(.visible)) minimized=\(window.isMiniaturized)")
     }
 
+    private func updateProbes() { // Bareum
+        list.probe.update(addresses: store.servers.map(\.address) + store.recent,
+                          visible: !quitting && !screenVisible && NSApp.isActive && !NSApp.isHidden
+                              && window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)) // Bareum
+    } // Bareum
+
     /// 전체 화면에서는 도구 막대를 메뉴 막대와 함께 감추고, 위 끝에 마우스를 대면 내보인다.
     func window(_ window: NSWindow,
                 willUseFullScreenPresentationOptions proposed: NSApplication.PresentationOptions = [])
@@ -150,6 +162,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private func refresh() {
         let waiting = screenVisible && current?.pageArrived != true
         list.isHidden = screenVisible
+        updateProbes() // Bareum
         cover.isHidden = !waiting
         cover.show(name: target?.name ?? "")
         current?.webView.isHidden = !screenVisible || waiting

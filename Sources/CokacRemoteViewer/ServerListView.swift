@@ -30,6 +30,8 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
 
     let addressField = NSTextField()
     let table = ServerTable()
+    let probe = ServerProbePoll() // Bareum
+    private var probeStatuses: [String: ServerProbe.Status] = [:] // Bareum
     private(set) var rows: [Row] = []
     private(set) var message: String?
     private let messageBar = NoticeBar(symbol: "exclamationmark.triangle.fill", tint: .systemOrange)
@@ -110,6 +112,11 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     required init?(coder: NSCoder) { fatalError("init(coder:) 는 쓰지 않는다") }
 
     // MARK: - 보이기
+
+    func showProbeStatuses(_ statuses: [String: ServerProbe.Status]) { // Bareum
+        probeStatuses = statuses // Bareum
+        table.reloadData(forRowIndexes: IndexSet(integersIn: rows.indices), columnIndexes: IndexSet(integer: 0)) // Bareum
+    } // Bareum
 
     func show(servers: [Server], recent: [String]) {
         let selected = selectedRow?.key
@@ -268,12 +275,14 @@ final class ServerListView: NSView, NSTableViewDataSource, NSTableViewDelegate, 
             return ServerCell(
                 symbol: server.kind == .mac ? "desktopcomputer" : "pc", name: server.name,
                 detail: HostAddress.displayText(server.address), pinned: server.pinned, kind: server.kind.label,
+                status: probeStatuses[server.address], // Bareum
                 second: "고치기", onConnect: { [weak self] in self?.connect(row) },
                 onSecond: { [weak self] in self?.onEdit?(server) },
                 menu: { [weak self] in self?.menuItems(for: row) ?? [] })
         case let .recent(address):
             return ServerCell(
                 symbol: "clock", name: HostAddress.displayText(address), detail: nil, pinned: false, kind: "최근 접속",
+                status: probeStatuses[address], // Bareum
                 second: "추가", onConnect: { [weak self] in self?.connect(row) },
                 onSecond: { [weak self] in self?.onAdd?(address) },
                 menu: { [weak self] in self?.menuItems(for: row) ?? [] })
@@ -374,7 +383,8 @@ private final class EmptyCell: NSTableCellView {
 private final class ServerCell: NSTableCellView {
     private let menuItems: () -> [NSMenuItem]
 
-    init(symbol: String, name: String, detail: String?, pinned: Bool, kind: String, second: String,
+    init(symbol: String, name: String, detail: String?, pinned: Bool, kind: String,
+         status: ServerProbe.Status?, second: String, // Bareum
          onConnect: @escaping () -> Void, onSecond: @escaping () -> Void, menu: @escaping () -> [NSMenuItem]) {
         menuItems = menu
         super.init(frame: .zero)
@@ -397,6 +407,7 @@ private final class ServerCell: NSTableCellView {
             star.contentTintColor = .systemYellow
             titleRow.addArrangedSubview(star)
         }
+        if let status { titleRow.addArrangedSubview(ServerProbeBadge.make(status)) } // Bareum
         let texts = NSStackView(views: [titleRow])
         texts.orientation = .vertical
         texts.alignment = .leading

@@ -41,8 +41,8 @@
     <string>Copyright (C) 2026 Seungtae Kim (kstost) and contributors</string>
     <key>NSAppTransportSecurity</key>
     <dict>
-        <!-- Direct Network (LAN / VPN) mode serves the viewer over plain http://<LAN IP>:<port> -->
-        <key>NSAllowsArbitraryLoadsInWebContent</key>
+        <!-- 사용자가 적은 주소의 상태 조회와 Direct 화면이 평문 HTTP를 쓸 수 있다. -->
+        <key>NSAllowsArbitraryLoads</key>
         <true/>
     </dict>
 </dict>
