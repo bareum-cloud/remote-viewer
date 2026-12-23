@@ -71,7 +71,7 @@ VPN 안에서만 쓰세요.
 | 권한 | 왜 필요한가 |
 |---|---|
 | **손쉬운 사용** | `⌘Tab` 같은 단축키는 앱보다 macOS 가 먼저 처리합니다. 이 권한이 있는 앱만 그보다 먼저 받을 수 있습니다. 권한이 없으면 서버 목록은 쓸 수 있지만 연결하지 않습니다 |
-| **로컬 네트워크** | 주소가 `.local` 로 끝나면 앱이 그 이름을 네트워크에서 찾으므로 macOS 15 이상이 물을 수 있습니다. 그런 주소를 쓴다면 허용하세요. 연결 자체는 웹 화면이 맡고, Apple 은 [웹 화면을 이 권한의 예외](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)로 둡니다 |
+| **로컬 네트워크** | 조작할 컴퓨터가 같은 네트워크에 있으면 macOS 15 이상이 물을 수 있습니다. 그 컴퓨터를 찾아 연결할 수 있게 허용하세요. 앱이 다른 기기를 찾아다니지는 않습니다 |
 
 둘 다 시스템 설정 → 개인정보 보호 및 보안에 있습니다.
 
@@ -89,8 +89,8 @@ VPN 안에서만 쓰세요.
   있습니다. 그동안 창 제목 아래에 경고가 보입니다.
 - **가로챌 수 없는 것.** 전원 버튼 · Touch ID · Caps Lock 불빛입니다. 밝기처럼 호스트가 모르는 키는 버립니다.
 
-**클립보드.** 원격 화면이 앞에 있는 동안 호스트의 웹 화면은 두 컴퓨터의 클립보드를 맞추려고 내 Mac 의 클립보드 글을
-읽고 쓸 수 있습니다. 앱이 뒤에 있을 때는 글을 넘기지 않습니다.
+**클립보드.** 호스트의 웹 화면이 두 컴퓨터의 클립보드를 맞춥니다. 내 Mac 의 클립보드 글은 원격 화면이 앞에 있을 때만
+읽을 수 있습니다. 내 Mac 의 클립보드에 쓰는 것은 연결되어 있는 동안 앱이 뒤에 있어도 됩니다.
 
 ## 자료 위치
 
@@ -98,7 +98,7 @@ VPN 안에서만 쓰세요.
 |---|---|
 | `~/Library/Application Support/BareumRemote/servers.json` | 서버 이름과 주소, 최근 접속 주소 |
 | `~/Library/Application Support/BareumRemote/log.txt` · `log.previous.txt` | 진단 기록. 하나에 약 5 MiB 까지 |
-| `~/Library/WebKit/cloud.bareum.remote` · `~/Library/HTTPStorages/cloud.bareum.remote.binarycookies` | 호스트 웹 화면의 자료. 로그인 쿠키가 들어 있습니다 |
+| `~/Library/WebKit` 와 `~/Library/Caches` 의 `cloud.bareum.remote` · `~/Library/HTTPStorages/cloud.bareum.remote.binarycookies` | 호스트 웹 화면의 자료. 로그인 쿠키가 들어 있습니다 |
 | `~/Library/Preferences/cloud.bareum.remote.plist` | 창 위치, 되돌릴 시스템 단축키 |
 | `~/Downloads` | 호스트에서 받은 파일 |
 

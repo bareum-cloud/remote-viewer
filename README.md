@@ -79,7 +79,7 @@ In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `�
 | Permission | Why |
 |---|---|
 | **Accessibility** (손쉬운 사용) | macOS handles shortcuts such as `⌘Tab` before any app sees them. Only an app with this permission can take them first. Without it the app shows the server list but does not connect |
-| **Local Network** (로컬 네트워크) | macOS 15 and later may ask for this when the address ends in `.local`, because the app looks the name up on your network. Allow it if you use such an address. Apple [exempts web views](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy), which carry the connection itself |
+| **Local Network** (로컬 네트워크) | macOS 15 and later may ask for this when the computer is on your own network. Allow it, so that the app can find and reach that computer. The app does not look for other devices |
 
 Both are in System Settings → Privacy & Security.
 
@@ -99,8 +99,9 @@ every other app, your Mac gets the keys as usual.
 - **Not captured.** The power button, Touch ID and the Caps Lock light. Keys the host does not know, such as
   brightness, are dropped.
 
-**Clipboard.** While the remote screen is in front, the host's page can read the text on your Mac's clipboard
-and write to it, to keep the two in step. While the app is in the background, it refuses to hand the text over.
+**Clipboard.** The host's page keeps the two clipboards in step. It can read the text on your Mac's clipboard only
+while the remote screen is in front. It can write to your Mac's clipboard for as long as you are connected, even
+while the app is in the background.
 
 ## Where your data is
 
@@ -108,7 +109,7 @@ and write to it, to keep the two in step. While the app is in the background, it
 |---|---|
 | `~/Library/Application Support/BareumRemote/servers.json` | Server names and addresses, and recent addresses |
 | `~/Library/Application Support/BareumRemote/log.txt`, `log.previous.txt` | A diagnostic log, up to about 5 MiB each |
-| `~/Library/WebKit/cloud.bareum.remote`, `~/Library/HTTPStorages/cloud.bareum.remote.binarycookies` | The host page's own data, including the sign-in cookie |
+| `cloud.bareum.remote` in `~/Library/WebKit` and `~/Library/Caches`, `~/Library/HTTPStorages/cloud.bareum.remote.binarycookies` | The host page's own data, including the sign-in cookie |
 | `~/Library/Preferences/cloud.bareum.remote.plist` | Window position, and which system shortcuts to restore |
 | `~/Downloads` | Files you receive from the host |
 
