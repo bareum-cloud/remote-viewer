@@ -87,6 +87,7 @@ struct KeyRouter {
     static let capsLockMediaKey = 4
 
     private(set) var armed = false
+    var capsLockRemapState = CapsLockCapture.State.disabled // Bareum
     /// Keys whose press was forwarded: repeats and release follow, even after disarming.
     private(set) var forwardedDown = Set<Int64>()
     private var forwardedMediaDown = Set<Int>()
@@ -131,6 +132,10 @@ struct KeyRouter {
         // 그대로 보내는 서버가 아니면 어느 키에도 싣지 않는다.
         let flags = languageKey == .capsLock ? rawFlags : rawFlags.subtracting(.capsLock)
         switch event {
+        case let .keyDown(keyCode, isRepeat) where keyCode == CapsLockCapture.standInKeyCode // Bareum
+            && armed && capsLockRemapState != .disabled: // Bareum
+            swallowedDown.insert(keyCode) // Bareum
+            return isRepeat ? .swallow : switchLanguage(flags: flags) // Bareum
         case let .keyDown(keyCode, isRepeat):
             return keyDown(keyCode, isRepeat: isRepeat, flags: flags)
         case let .keyUp(keyCode):
@@ -140,7 +145,7 @@ struct KeyRouter {
         case let .media(nxKey, down, isRepeat):
             guard armed else { return .pass }
             if nxKey == Self.capsLockMediaKey {
-                return down && !isRepeat ? switchLanguage(flags: flags) : .swallow
+                return capsLockRemapState != .enabled && down && !isRepeat ? switchLanguage(flags: flags) : .swallow // Bareum
             }
             guard let entry = KeyMap.media[nxKey] else { return .swallow }
             if down {

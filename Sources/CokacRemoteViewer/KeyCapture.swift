@@ -68,6 +68,7 @@ final class KeyCapture: @unchecked Sendable {
     }
 
     private var router = KeyRouter()
+    private lazy var capsLockCapture = simulated ? nil : CapsLockCapture() // Bareum
     /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).
     private let simulated: Bool
     private let secureInput: SecureInput
@@ -350,11 +351,14 @@ final class KeyCapture: @unchecked Sendable {
         armed = false
         router.setArmed(false)
         restoreShortcuts()
+        capsLockCapture?.stop() // Bareum
+        capsLockCapture?.finish() // Bareum
     }
 
     /// Re-enables shortcuts a previous run left disabled (crash or force quit).
     func restoreLeftovers() {
         SymbolicHotKeys.restore()
+        capsLockCapture?.removeLeftover() // Bareum
     }
 
     private func update() {
@@ -366,11 +370,16 @@ final class KeyCapture: @unchecked Sendable {
             armed = shouldArm
             router.setArmed(shouldArm)
             if shouldArm {
+                if (UserDefaults.standard.object(forKey: "TISRomanSwitchState") as? NSNumber)?.boolValue != false { // Bareum
+                    capsLockCapture?.start { [weak self] in self?.router.capsLockRemapState = $0 } // Bareum
+                } // Bareum
                 if !simulated { SymbolicHotKeys.disable() }
                 secureInputReleases = 0
                 updateSecureInput()
             } else {
                 restoreShortcuts()
+                capsLockCapture?.stop() // Bareum
+                router.capsLockRemapState = .disabled // Bareum
             }
         }
         onStateChange?()

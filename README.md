@@ -146,7 +146,7 @@ while the app is in the background.
 
 The original is [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer) by Seungtae Kim
 ([kstost](https://github.com/kstost)), taken at commit
-[`23a69c8`](https://github.com/kstost/cokactail-viewer/commit/23a69c8) (version 1.0.9). The original commit
+[`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be) (version 1.0.10). The original commit
 history is kept in this repository. The original author does not endorse or support this version.
 
 Bareum Cloud (바름클라우드) modified it on **23 December 2026**:
