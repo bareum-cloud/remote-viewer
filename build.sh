@@ -3,6 +3,7 @@
 #   ./build.sh                                  # 임시 서명(-)
 #   ./build.sh "서명 신원 이름"                  # 그 인증서로 서명
 #   ./build.sh "서명 신원 이름" <키체인 경로>     # 전용 키체인에 든 인증서로 서명
+# SECURE_TIMESTAMP=1 이면 Apple 시각 서버의 시각을 넣는다. 공증에 필요하다(scripts/make-dmg.sh 가 쓴다).
 # 임시 서명은 빌드할 때마다 달라져서 손쉬운 사용 권한을 다시 켜야 한다.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -40,7 +41,9 @@ cp Packaging/AppIcon.icns "$staged/Contents/Resources/"
 # 앱의 모든 사본에 라이선스를 넣는다(AGPL-3.0).
 cp LICENSE "$staged/Contents/Resources/"
 
-sign=(codesign --force --options runtime --timestamp=none --sign "$identity")
+timestamp=--timestamp=none
+if [[ "${SECURE_TIMESTAMP:-0}" == 1 ]]; then timestamp=--timestamp; fi
+sign=(codesign --force --options runtime "$timestamp" --sign "$identity")
 if [[ -n "$keychain" ]]; then sign+=(--keychain "$keychain"); fi
 "${sign[@]}" "$staged"
 codesign --verify --deep --strict "$staged"
