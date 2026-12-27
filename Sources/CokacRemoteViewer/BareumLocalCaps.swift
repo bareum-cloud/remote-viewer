@@ -6,7 +6,7 @@ protocol BareumLocalCaps: AnyObject {
     func close()
 }
 
-/// 가로채는 동안에만 IOHIDSystem의 설정 연결을 쓴다.
+/// 가로채기가 끝나면 마지막 누름의 복원까지 마치고 IOHIDSystem 연결을 닫는다.
 final class BareumHIDCaps: BareumLocalCaps {
     private var handle: io_connect_t = 0
     private let selector = Int32(kIOHIDCapsLockState)

@@ -66,6 +66,7 @@ final class BareumCapsLockTests: XCTestCase {
                 XCTAssertFalse(capture.capsLockOn, name)
                 XCTAssertEqual(local.writes, [initial], name)
                 XCTAssertEqual(local.enabled, initial, name)
+                XCTAssertFalse(capture.process(up, flags: [], timestamp: 4), name)
                 XCTAssertEqual(local.closed, 1, name)
             }
         }
@@ -110,16 +111,123 @@ final class BareumCapsLockTests: XCTestCase {
         }
     }
 
-    func testReadFailureDoesNotGuessAndWriteFailureRetriesOnExit() {
-        let local = Local(true)
-        local.readable = false
+    func testReadFailureKeepsWindowsAndMacCaptureAndShortPress() {
+        for mac in [false, true] {
+            let local = Local(true)
+            local.readable = false
+            let capture = arm(local)
+            capture.capsLockAvailable = mac
+            capture.languageKey = mac ? .controlSpace : .lang1
+            var sent: [LanguageKeyTests.Sent] = []
+            capture.onForward = { script, _ in sent.append(LanguageKeyTests.parse(script)) }
+            XCTAssertTrue(capture.armed)
+            XCTAssertEqual(capture.status, .armed)
+            XCTAssertTrue(capture.process(down, flags: [], timestamp: 1))
+            capture.process(up, flags: [], timestamp: 1.1)
+            XCTAssertEqual(sent.filter(\.down).map(\.code), mac ? ["ControlLeft", "Space"] : ["Lang1"])
+            sent = []
+            capture.process(down, flags: [], timestamp: 2)
+            capture.process(up, flags: [], timestamp: 3)
+            XCTAssertFalse(capture.capsLockOn)
+            for code: Int64 in [12, 13, 48] {
+                XCTAssertTrue(capture.process(.keyDown(keyCode: code, isRepeat: false), flags: [.command, .capsLock]))
+                XCTAssertTrue(capture.process(.keyUp(keyCode: code), flags: [.command, .capsLock]))
+            }
+            XCTAssertTrue(capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock]))
+            XCTAssertEqual(sent.filter(\.down).map(\.code), ["KeyQ", "KeyW", "Tab", "KeyA"])
+            XCTAssertFalse(sent.contains(where: \.caps))
+            XCTAssertTrue(local.writes.isEmpty)
+            local.readable = true
+            capture.setViewerFocused(false)
+            capture.setViewerFocused(true)
+            capture.process(down, flags: [], timestamp: 4)
+            capture.process(up, flags: [], timestamp: 5)
+            XCTAssertEqual(capture.capsLockOn, mac)
+        }
+    }
+
+    func testReadFailureDuringPressDisablesLockWithoutGuessingLocalState() {
+        let local = Local(false)
         let capture = arm(local)
-        XCTAssertFalse(capture.armed)
-        XCTAssertEqual(capture.status, .tapUnavailable)
-        XCTAssertTrue(local.writes.isEmpty)
-        local.readable = true
-        XCTAssertTrue(capture.installTapIfPossible(prompt: false))
+        capture.capsLockAvailable = true
+        capture.process(down, flags: [], timestamp: 1)
+        local.readable = false
+        capture.process(.flagsChanged(keyCode: 255), flags: [.capsLock], timestamp: 1.505)
+        capture.process(up, flags: [.capsLock], timestamp: 2)
         XCTAssertTrue(capture.armed)
+        XCTAssertFalse(capture.capsLockOn)
+        XCTAssertTrue(local.writes.isEmpty)
+    }
+
+    func testSwitchAppWhileHeldRestoresLateChangeOnlyOnceWithoutTap() {
+        for overlap in [false, true] {
+            let local = Local(false)
+            let capture = arm(local)
+            capture.capsLockAvailable = true
+            capture.process(down, flags: [], timestamp: 2115.953)
+            capture.process(.flagsChanged(keyCode: 57), flags: [], timestamp: 2115.953)
+            if overlap { capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [], timestamp: 2116.1) }
+            capture.setAppActive(false)
+            XCTAssertEqual(local.closed, 0)
+            capture.checkHealth()
+            local.enabled = true
+            capture.checkHealth()
+            XCTAssertFalse(local.enabled)
+            XCTAssertEqual(local.closed, 1)
+            local.enabled = true
+            capture.checkHealth()
+            XCTAssertEqual(local.writes, [false])
+            XCTAssertTrue(local.enabled)
+            XCTAssertFalse(capture.capsLockOn)
+        }
+    }
+
+    func testReleaseOrNewPressAfterCaptureEndsStopsRestoration() {
+        for event in [up, down] {
+            let local = Local(false)
+            let capture = arm(local)
+            capture.process(down, flags: [], timestamp: 2115.953)
+            capture.setAppActive(false)
+            local.enabled = true
+            XCTAssertFalse(capture.process(event, flags: [.capsLock], timestamp: 2117.200))
+            XCTAssertEqual(local.enabled, event == down)
+            XCTAssertEqual(local.closed, 1)
+            local.enabled = true
+            capture.checkHealth()
+            XCTAssertTrue(local.enabled)
+        }
+    }
+
+    func testRestoreExpiresWithoutTouchingAnotherAppsCaps() {
+        let local = Local(false)
+        let router = BareumCapsLock(local: local)
+        router.setArmed(true)
+        _ = router.route(down, flags: [], timestamp: 1)
+        router.setArmed(false)
+        local.enabled = true
+        router.checkRestore(now: ProcessInfo.processInfo.systemUptime + 2)
+        XCTAssertEqual(local.closed, 1)
+        XCTAssertTrue(local.writes.isEmpty)
+    }
+
+    func testLateFlagsAndReleaseRestoreUntilPhysicalKeyIsUp() {
+        let local = Local(false)
+        let capture = arm(local)
+        capture.process(down, flags: [], timestamp: 2115.953)
+        capture.process(.flagsChanged(keyCode: 57), flags: [], timestamp: 2115.953)
+        capture.setViewerFocused(false)
+        local.enabled = true
+        XCTAssertFalse(capture.process(.flagsChanged(keyCode: 255), flags: [.capsLock], timestamp: 2116.458))
+        XCTAssertFalse(local.enabled)
+        local.enabled = true
+        XCTAssertFalse(capture.process(up, flags: [.capsLock], timestamp: 2117.200))
+        XCTAssertEqual(local.writes, [false, false])
+        XCTAssertEqual(local.closed, 1)
+    }
+
+    func testWriteFailureRetriesOnExit() {
+        let local = Local(true)
+        let capture = arm(local)
         local.writable = false
         local.enabled = false
         capture.process(down, flags: [])
@@ -128,6 +236,35 @@ final class BareumCapsLockTests: XCTestCase {
         capture.shutdown()
         XCTAssertTrue(local.enabled)
         XCTAssertEqual(local.writes, [true, true])
+    }
+
+    func testHostRetriesOnlyFailedChecksAndIgnoresStaleResponses() {
+        let capture = arm(Local(false))
+        let host = BareumCapsHost()
+        var requests: [(Bool?) -> Void] = []
+        host.query(capture) { requests.append($0) }
+        requests[0](nil)
+        capture.process(down, flags: [], timestamp: 1)
+        capture.process(.media(nxKey: 4, down: true, isRepeat: true), flags: [], timestamp: 1.1)
+        guard requests.count == 2 else { return XCTFail("실패 뒤 한 번만 다시 확인해야 합니다.") }
+        requests[1](true)
+        capture.process(up, flags: [], timestamp: 2)
+        XCTAssertFalse(capture.capsLockOn)
+        capture.process(down, flags: [], timestamp: 3)
+        capture.process(up, flags: [], timestamp: 4)
+        XCTAssertTrue(capture.capsLockOn)
+        XCTAssertEqual(requests.count, 2)
+
+        host.reset(capture)
+        host.query(capture) { requests.append($0) }
+        host.reset(capture)
+        host.query(capture) { requests.append($0) }
+        requests[3](false)
+        requests[2](true)
+        capture.process(down, flags: [], timestamp: 5)
+        capture.process(up, flags: [], timestamp: 6)
+        XCTAssertFalse(capture.capsLockOn)
+        XCTAssertEqual(requests.count, 4)
     }
 
     func testUnconfirmedHostOnlySwitchesOnShortPress() {

@@ -78,6 +78,11 @@ final class KeyCapture: @unchecked Sendable {
         set { router.capsLockAvailable = newValue } // Bareum
     } // Bareum
 
+    var retryCapsHost: (() -> Void)? { // Bareum
+        get { router.retryHost } // Bareum
+        set { router.retryHost = newValue } // Bareum
+    } // Bareum
+
     private let router: BareumCapsLock // Bareum
     /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).
     private let simulated: Bool
@@ -122,7 +127,6 @@ final class KeyCapture: @unchecked Sendable {
         self.simulatedTapEnabled = simulatedTapEnabled
         self.restoreShortcuts = restoreShortcuts ?? (simulated ? {} : { SymbolicHotKeys.restore() })
         simulatedTap = simulated && self.trusted() && simulatedTapEnabled()
-        router.verifyTap = { [weak self] in self?.verifyTap() == true } // Bareum
         router.onChange = { [weak self] in self?.onStateChange?() } // Bareum
     }
 
@@ -238,6 +242,7 @@ final class KeyCapture: @unchecked Sendable {
 
     func checkHealth() {
         _ = verifyTap()
+        router.checkRestore(canObserve: appActive && tapInstalled) // Bareum
         updateSecureInput()
     }
 
@@ -380,8 +385,8 @@ final class KeyCapture: @unchecked Sendable {
         if shouldArm && !armed && !verifyTap() { return }
         if shouldArm != armed {
             Log.write("armed=\(shouldArm) (tap=\(tap != nil) appActive=\(appActive) viewerFocused=\(viewerFocused) screenOpen=\(screenOpen) remoteShowing=\(remoteShowing) suspend=\(suspendCount) released=\(released))")
-            guard router.setArmed(shouldArm) else { return discardTap(permissionGranted: true) } // Bareum
             armed = shouldArm
+            router.setArmed(shouldArm, canObserve: appActive && tapInstalled) // Bareum
             if shouldArm {
                 if !simulated { SymbolicHotKeys.disable() }
                 secureInputReleases = 0
@@ -454,7 +459,7 @@ final class KeyCapture: @unchecked Sendable {
         }
         // Not capturing and not a key this app is still holding on the host: the tap has
         // already let it pass, so leave it to the sign-in form or the local dialog.
-        guard armed || router.isTracking(routed) else { return false }
+        guard armed || router.isTracking(routed) else { return router.passLocal(routed) } // Bareum
         let raw = event.cgEvent?.flags.rawValue ?? UInt64(event.modifierFlags.rawValue)
         return process(routed, flags: KeyRouter.Flags(rawValue: raw), viaApp: true, timestamp: event.timestamp) // Bareum
     }
@@ -464,7 +469,7 @@ final class KeyCapture: @unchecked Sendable {
     @discardableResult
     func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false, // Bareum
                  timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool { // Bareum
-        guard appActive, verifyTap() else { return false }
+        guard appActive, verifyTap() else { return router.passLocal(routed) } // Bareum
         let outcome = router.route(routed, flags: flags, timestamp: timestamp) // Bareum
         if shouldLog(routed, flags: flags) {
             Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")

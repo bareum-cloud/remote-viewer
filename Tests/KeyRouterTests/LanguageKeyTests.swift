@@ -195,25 +195,35 @@ final class LanguageKeyTests: XCTestCase {
         XCTAssertEqual(sent.map(\.description), ["+KeyA[ caps]", "-KeyA[ caps]", "+KeyA[]", "-KeyA[]"])
     }
 
-    func testLockDuringHoldAndCancellation() {
-        let capture = capture(.auto)
-        let changed = expectation(description: "떼기 전에 대문자 고정")
-        capture.onStateChange = { [weak capture] in
-            if capture?.capsLockOn == true { changed.fulfill() }
+    func testDelayedReleaseLetterAndMissingReleaseUseRecordedTimes() {
+        let capture = capture(.lang1)
+        // 이미 0.5초가 지난 눌림을 먼저 처리하고 메인 큐를 비운 뒤 밀린 이벤트를 보낸다.
+        func delayedDown(_ start: TimeInterval) {
+            caps(capture, down: true, at: start)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
-        let start = ProcessInfo.processInfo.systemUptime
-        caps(capture, down: true, at: start)
+        delayedDown(1)
+        caps(capture, down: false, at: 1.45)
+        XCTAssertEqual(sent.map(\.description), ["+Lang1[]", "-Lang1[]"])
+        sent = []
+        delayedDown(2)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock], viaApp: true, timestamp: 2.3)
+        caps(capture, down: false, at: 2.8)
+        capture.process(.keyUp(keyCode: 0), flags: [], timestamp: 2.9)
+        XCTAssertEqual(sent.map(\.description), ["+Lang1[]", "-Lang1[]", "+KeyA[]", "-KeyA[]"])
+        sent = []
+        delayedDown(3)
         XCTAssertFalse(capture.capsLockOn)
-        wait(for: [changed], timeout: 1.5)
-        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 0.49)
+        XCTAssertTrue(sent.isEmpty)
+        caps(capture, down: true, at: 4)
+        caps(capture, down: false, at: 4.1)
+        XCTAssertEqual(sent.map(\.description), ["+Lang1[]", "-Lang1[]"])
+        sent = []
+        caps(capture, down: true, at: 5)
+        caps(capture, down: false, at: 5.5)
         XCTAssertTrue(capture.capsLockOn)
-        caps(capture, down: false, at: start + 0.6)
-        capture.onStateChange = nil
-        tapCaps(capture)
-        caps(capture, down: true, at: ProcessInfo.processInfo.systemUptime)
-        capture.beginSuspend("server editor")
-        capture.endSuspend("server editor")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        delayedDown(6)
+        caps(capture, down: false, at: 6.45)
         XCTAssertFalse(capture.capsLockOn)
         XCTAssertTrue(sent.isEmpty)
     }

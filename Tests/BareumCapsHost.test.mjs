@@ -30,12 +30,13 @@ test('현재 연결의 로그인 상태로 같은 출처의 Mac 응답만 인정
   assert.equal(request.mode, 'same-origin');
   assert.equal(request.cache, 'no-store');
   assert.equal(request.redirect, 'error');
-  for (const body of [null, {}, {platform: 'windows'}, {platform: 'macos', ok: false},
+  assert.equal((await check({platform: 'windows'})).result, false);
+  for (const body of [null, {}, {platform: 'unknown'}, {platform: 'macos', ok: false},
       {platform: 'macos', error: 'login'}, {platform: 'macos', authRequired: true}]) {
-    assert.equal((await check(body)).result, false);
+    assert.equal((await check(body)).result, null);
   }
   for (const response of [{status: 401}, {status: 403}, {redirected: true}, {url: expected}]) {
-    assert.equal((await check({platform: 'macos'}, response)).result, false);
+    assert.equal((await check({platform: 'macos'}, response)).result, null);
   }
-  assert.deepEqual(await check({platform: 'macos'}, {}, 'https://example.org/'), {requests: [], result: false});
+  assert.deepEqual(await check({platform: 'macos'}, {}, 'https://example.org/'), {requests: [], result: null});
 });

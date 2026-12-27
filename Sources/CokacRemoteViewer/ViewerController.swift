@@ -216,7 +216,6 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             target.serverID = saved.id // Bareum
             target.name = saved.name
             target.languageKey = saved.languageKey
-            target.kind = saved.kind // Bareum
         }
         connect(target)
     }
@@ -433,7 +432,6 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             target?.name = saved.name
             target?.languageKey = saved.languageKey
             capture.languageKey = saved.languageKey
-            target?.kind = saved.kind // Bareum
             if nameChanged { current?.refreshLoginHelp() }
         }
         refresh()

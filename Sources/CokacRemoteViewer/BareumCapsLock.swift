@@ -6,8 +6,11 @@ final class BareumCapsLock {
     private var upstream = KeyRouter()
     private let local: BareumLocalCaps?
     private var initial: Bool?
-    private var press: (start: TimeInterval, canLock: Bool, deadline: DispatchWorkItem)?
-    var verifyTap: () -> Bool = { true }
+    private var press: (start: TimeInterval, canLock: Bool)?
+    // 글자와 겹쳐 이미 판정했어도 실제 키는 아직 눌려 있을 수 있다.
+    private var held = false
+    private var restoreUntil: TimeInterval?
+    var retryHost: (() -> Void)?
     var onChange: (() -> Void)?
 
     init(local: BareumLocalCaps?) { self.local = local }
@@ -35,33 +38,65 @@ final class BareumCapsLock {
         set { upstream.hostSupportsCapsLock = newValue }
     }
 
-    @discardableResult
-    func setArmed(_ armed: Bool) -> Bool {
-        guard armed != upstream.armed else { return true }
-        if armed, let local {
-            guard let state = local.read() else {
-                Log.write("Caps Lock: cannot read initial HID state")
-                local.close()
-                return false
-            }
-            initial = state
-        }
+    func setArmed(_ armed: Bool, canObserve: Bool = false) {
+        guard armed != upstream.armed else { return }
         upstream.setArmed(armed)
-        if !armed {
-            cancelPress()
-            restoreLocal()
-            initial = nil
-            local?.close()
-            capsLockOn = false
+        if armed {
+            checkRestore()
+            restoreUntil = nil
+            if initial == nil { initial = readLocal() }
+            return
         }
+        press = nil
+        capsLockOn = false
+        let changed = restoreLocal()
+        guard held, initial != nil, canObserve || !changed else { return closeLocal() }
+        restoreUntil = ProcessInfo.processInfo.systemUptime + 2
+    }
+
+    private func closeLocal() {
+        restoreUntil = nil
+        held = false
+        initial = nil
+        local?.close()
+    }
+
+    private func readLocal() -> Bool? {
+        guard let local else { return nil }
+        if let state = local.read() { return state }
+        Log.write("Caps Lock: cannot read HID state")
+        closeLocal()
+        press?.canLock = false
+        capsLockOn = false
+        return nil
+    }
+
+    @discardableResult
+    private func restoreLocal() -> Bool {
+        guard let initial, let local, let state = readLocal(), state != initial else { return false }
+        let restored = local.write(initial) && readLocal() == initial
+        if !restored && self.initial != nil { Log.write("Caps Lock: HID restore failed") }
         return true
     }
 
-    private func restoreLocal() {
-        guard let initial, let local, local.read() != initial else { return }
-        if !local.write(initial) || local.read() != initial {
-            Log.write("Caps Lock: HID restore failed")
+    // 가로채기가 끝난 뒤에는 원격으로 보내지 않는다. 탭을 끈 동안에는 기존 상태 점검에서 한 번만 복원한다.
+    func checkRestore(_ event: KeyRouter.Event? = nil, canObserve: Bool = false,
+                      now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard let restoreUntil else { return }
+        guard now < restoreUntil else { return closeLocal() }
+        switch event {
+        case .media(KeyRouter.capsLockMediaKey, let down, false):
+            if !down { restoreLocal() }
+            closeLocal()
+        case .flagsChanged(KeyRouter.capsLockKeyCode), .flagsChanged(255), nil:
+            if restoreLocal() && !canObserve { closeLocal() }
+        default: break
         }
+    }
+
+    func passLocal(_ event: KeyRouter.Event) -> Bool {
+        checkRestore(event)
+        return false
     }
 
     func forgetSwallowedKeys() { upstream.forgetSwallowedKeys() }
@@ -74,13 +109,19 @@ final class BareumCapsLock {
 
     func route(_ event: KeyRouter.Event, flags: KeyRouter.Flags, timestamp: TimeInterval) -> KeyRouter.Outcome {
         let flags = flags.subtracting(.capsLock)
-        guard upstream.armed else { return upstream.route(event, flags: flags) }
+        guard upstream.armed else {
+            checkRestore(event, canObserve: true)
+            return upstream.route(event, flags: flags)
+        }
 
         switch event {
         case let .media(key, down, repeated) where key == KeyRouter.capsLockMediaKey:
             restoreLocal()
+            guard !repeated else { return .swallow }
+            held = down
             if !down { return resolve(at: timestamp, flags: flags) }
-            if !repeated { beginPress(at: timestamp) }
+            press = (timestamp, capsLockAvailable && (local == nil || initial != nil))
+            retryHost?()
             return .swallow
         case .flagsChanged(keyCode: KeyRouter.capsLockKeyCode), .flagsChanged(keyCode: 255):
             // 실제 기록에는 눌림과 뗌 사이뿐 아니라 뗀 뒤에도 255로 상태가 바뀐다.
@@ -102,38 +143,14 @@ final class BareumCapsLock {
         return outcome
     }
 
-    private func beginPress(at timestamp: TimeInterval) {
-        cancelPress()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.verifyTap() else { return }
-            self.restoreLocal()
-            self.finishHold()
-        }
-        press = (timestamp, capsLockAvailable, work)
-        let remaining = timestamp + Self.longPressDuration - ProcessInfo.processInfo.systemUptime
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, remaining), execute: work)
-    }
-
-    private func cancelPress() {
-        press?.deadline.cancel()
-        press = nil
-    }
-
-    private func finishHold() {
-        guard let press else { return }
-        cancelPress()
-        capsLockOn = press.canLock
-    }
-
     private func resolve(at timestamp: TimeInterval, flags: KeyRouter.Flags) -> KeyRouter.Outcome {
-        guard let start = press?.start else { return .swallow }
-        guard timestamp >= start else { cancelPress(); return .swallow }
-        // 메인 큐가 바빠 타이머보다 먼저 들어온 글자와 뗌도 같은 경계에서 처리한다.
-        if timestamp - start >= Self.longPressDuration {
-            finishHold()
+        guard let press else { return .swallow }
+        self.press = nil
+        guard timestamp >= press.start else { return .swallow }
+        if timestamp - press.start >= Self.longPressDuration {
+            capsLockOn = press.canLock
             return .swallow
         }
-        cancelPress()
         if capsLockOn {
             capsLockOn = false
             return .swallow

@@ -100,13 +100,16 @@ The app refuses to connect to the Mac it runs on, because every key would come b
   each server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock support.
   **Send Raw Caps Lock** sends the Caps Lock key itself. Windows defaults to Lang1.
 - When remote input becomes ready, the viewer checks `/api/status` using the current signed-in session.
-  Once the host is confirmed as a Mac, hold **Caps Lock** for half a second. **Caps Lock On** appears
-  while the key is still down. A short press or ending capture clears the lock. Only short presses work
-  on Windows or while the host type is unknown.
-- Pressing a letter before half a second counts as a short press. The viewer switches input sources or unlocks
+  If the check fails, it tries again the next time you press Caps Lock. Once the host is confirmed as a Mac,
+  hold **Caps Lock** for at least half a second and release it. **Caps Lock On** appears when you release the key.
+  A short press or ending capture clears the lock. Only short presses work on Windows or while the host type is unknown.
+- If you press a letter before releasing Caps Lock, the viewer uses the time between the two key presses.
+  Before half a second it switches input sources or unlocks. At half a second or later it locks uppercase typing
   before sending the letter. Only letters typed without Command, Control or Option carry the Caps Lock modifier.
-- The viewer restores the local Caps Lock state it found when capture began. If you force quit before it
-  can restore that state, you may need to change it back manually on your Mac.
+- The viewer restores the local Caps Lock state it found when capture began. If you switch apps with the key
+  held down, it checks for delayed changes for up to two seconds and restores at most once if it cannot see the release.
+  If it cannot read the local state, restoration and uppercase locking are unavailable. Short presses and other keys
+  still work. If you force quit before restoration, you may need to change the state back manually on your Mac.
 - Pressing Caps Lock can also switch the input source on the Mac running the viewer if its macOS setting is enabled.
 
 In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `⌘N` adds, `⌘E` edits and `⌘P` pins.

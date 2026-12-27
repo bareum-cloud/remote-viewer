@@ -8,7 +8,6 @@ struct ConnectionTarget {
     var code: String?
     var name: String
     var languageKey: LanguageKey
-    var kind: Server.Kind = .mac
     var keepCodeForRetry = true
 
     init(server: Server) throws {
@@ -18,7 +17,6 @@ struct ConnectionTarget {
         serverID = server.id // Bareum
         name = server.name
         languageKey = server.languageKey
-        kind = server.kind
     }
 
     init(address: HostAddress) {
