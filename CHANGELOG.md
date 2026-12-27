@@ -7,10 +7,10 @@ Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 ## 1.2.1 (build 17)
 
 - On confirmed Mac connections, hold Caps Lock for at least half a second and release it to lock uppercase typing.
-  A short press switches input sources or clears the lock. If a letter overlaps the press, the viewer uses
-  the recorded time of that letter to decide before sending it. Failed host checks retry on the next press.
-- Only letters typed without Command, Control or Option carry the Caps Lock modifier. The viewer restores
-  the local Caps Lock state even if it changes just after switching apps. If the state cannot be read,
+  An overlapping letter counts as a short press within half a second. After that, the current lock stays in effect.
+  Failed host checks retry on the next press.
+- Letter releases keep the Caps Lock modifier from their press. The final local restore happens when capture ends.
+  If Caps Lock is still held when switching apps, macOS may turn it on afterward. If the local state cannot be read,
   short presses and other keyboard shortcuts still work.
 
 ## 1.2.0 (build 16)

@@ -188,11 +188,40 @@ final class LanguageKeyTests: XCTestCase {
         capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [], timestamp: 2.5)
         capture.process(.keyUp(keyCode: 0), flags: [], timestamp: 2.6)
         caps(capture, down: false, at: 2.7)
+        XCTAssertFalse(capture.capsLockOn)
         caps(capture, down: true, at: 3)
-        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock], timestamp: 3.1)
-        caps(capture, down: false, at: 3.2)
-        capture.process(.keyUp(keyCode: 0), flags: [.capsLock], timestamp: 3.3)
-        XCTAssertEqual(sent.map(\.description), ["+KeyA[ caps]", "-KeyA[ caps]", "+KeyA[]", "-KeyA[]"])
+        caps(capture, down: false, at: 3.5)
+        caps(capture, down: true, at: 4)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock], timestamp: 4.1)
+        caps(capture, down: false, at: 4.2)
+        capture.process(.keyUp(keyCode: 0), flags: [.capsLock], timestamp: 4.3)
+        XCTAssertEqual(sent.map(\.description), ["+KeyA[]", "-KeyA[]", "+KeyA[]", "-KeyA[]"])
+    }
+
+    func testMissingCapsReleaseLeavesLettersAndShortcutsInTheirCurrentState() {
+        for locked in [false, true] {
+            let capture = capture(.lang1)
+            if locked {
+                caps(capture, down: true, at: 1)
+                caps(capture, down: false, at: 1.5)
+            }
+            caps(capture, down: true, at: 2)
+            capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [], timestamp: 3)
+            capture.process(.keyUp(keyCode: 0), flags: [], timestamp: 3.1)
+            XCTAssertEqual(capture.capsLockOn, locked)
+            caps(capture, down: true, at: 4)
+            capture.process(.flagsChanged(keyCode: 55), flags: [.command], timestamp: 4.9)
+            capture.process(.keyDown(keyCode: 8, isRepeat: false), flags: [.command], timestamp: 5)
+            capture.process(.flagsChanged(keyCode: 55), flags: [], timestamp: 5.1)
+            capture.process(.keyUp(keyCode: 8), flags: [], timestamp: 5.2)
+            XCTAssertEqual(capture.capsLockOn, locked)
+            XCTAssertEqual(sent.map(\.code), ["KeyA", "KeyA", "MetaLeft", "KeyC", "MetaLeft", "KeyC"])
+            XCTAssertEqual(sent.map(\.caps), [locked, locked, false, false, false, false])
+            caps(capture, down: true, at: 6)
+            caps(capture, down: false, at: 6.1)
+            XCTAssertFalse(capture.capsLockOn)
+            XCTAssertEqual(sent.dropFirst(6).map(\.code), locked ? [] : ["Lang1", "Lang1"])
+        }
     }
 
     func testDelayedReleaseLetterAndMissingReleaseUseRecordedTimes() {
@@ -240,7 +269,11 @@ final class LanguageKeyTests: XCTestCase {
             capture.process(.keyDown(keyCode: code, isRepeat: false), flags: flags)
             capture.process(.keyUp(keyCode: code), flags: flags)
         }
-        XCTAssertEqual(sent.map(\.caps), Array(repeating: false, count: 12) + [true, true])
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [])
+        caps(capture, down: true, at: 3)
+        caps(capture, down: false, at: 3.1)
+        capture.process(.keyUp(keyCode: 0), flags: [])
+        XCTAssertEqual(sent.map(\.caps), Array(repeating: false, count: 12) + [true, true, true, true])
         XCTAssertEqual(pastes, 1)
     }
 

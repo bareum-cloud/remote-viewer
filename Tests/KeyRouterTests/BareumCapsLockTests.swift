@@ -159,58 +159,28 @@ final class BareumCapsLockTests: XCTestCase {
         XCTAssertTrue(local.writes.isEmpty)
     }
 
-    func testSwitchAppWhileHeldRestoresLateChangeOnlyOnceWithoutTap() {
-        for overlap in [false, true] {
+    func testSwitchAppWhileHeldLeavesAnotherAppsCapsAlone() {
+        for returnsToViewer in [false, true] {
             let local = Local(false)
             let capture = arm(local)
-            capture.capsLockAvailable = true
             capture.process(down, flags: [], timestamp: 2115.953)
-            capture.process(.flagsChanged(keyCode: 57), flags: [], timestamp: 2115.953)
-            if overlap { capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [], timestamp: 2116.1) }
             capture.setAppActive(false)
-            XCTAssertEqual(local.closed, 0)
-            capture.checkHealth()
-            local.enabled = true
-            capture.checkHealth()
-            XCTAssertFalse(local.enabled)
             XCTAssertEqual(local.closed, 1)
+            // 다른 앱에서 떼므로 뷰어에는 뗌이 도착하지 않는다.
+            if returnsToViewer {
+                capture.setAppActive(true)
+                capture.setAppActive(false)
+                XCTAssertEqual(local.closed, 2)
+            }
             local.enabled = true
             capture.checkHealth()
-            XCTAssertEqual(local.writes, [false])
             XCTAssertTrue(local.enabled)
+            XCTAssertTrue(local.writes.isEmpty)
             XCTAssertFalse(capture.capsLockOn)
         }
     }
 
-    func testReleaseOrNewPressAfterCaptureEndsStopsRestoration() {
-        for event in [up, down] {
-            let local = Local(false)
-            let capture = arm(local)
-            capture.process(down, flags: [], timestamp: 2115.953)
-            capture.setAppActive(false)
-            local.enabled = true
-            XCTAssertFalse(capture.process(event, flags: [.capsLock], timestamp: 2117.200))
-            XCTAssertEqual(local.enabled, event == down)
-            XCTAssertEqual(local.closed, 1)
-            local.enabled = true
-            capture.checkHealth()
-            XCTAssertTrue(local.enabled)
-        }
-    }
-
-    func testRestoreExpiresWithoutTouchingAnotherAppsCaps() {
-        let local = Local(false)
-        let router = BareumCapsLock(local: local)
-        router.setArmed(true)
-        _ = router.route(down, flags: [], timestamp: 1)
-        router.setArmed(false)
-        local.enabled = true
-        router.checkRestore(now: ProcessInfo.processInfo.systemUptime + 2)
-        XCTAssertEqual(local.closed, 1)
-        XCTAssertTrue(local.writes.isEmpty)
-    }
-
-    func testLateFlagsAndReleaseRestoreUntilPhysicalKeyIsUp() {
+    func testLateFlagsAndReleasePassAfterCaptureEnds() {
         let local = Local(false)
         let capture = arm(local)
         capture.process(down, flags: [], timestamp: 2115.953)
@@ -218,10 +188,9 @@ final class BareumCapsLockTests: XCTestCase {
         capture.setViewerFocused(false)
         local.enabled = true
         XCTAssertFalse(capture.process(.flagsChanged(keyCode: 255), flags: [.capsLock], timestamp: 2116.458))
-        XCTAssertFalse(local.enabled)
-        local.enabled = true
         XCTAssertFalse(capture.process(up, flags: [.capsLock], timestamp: 2117.200))
-        XCTAssertEqual(local.writes, [false, false])
+        XCTAssertTrue(local.enabled)
+        XCTAssertTrue(local.writes.isEmpty)
         XCTAssertEqual(local.closed, 1)
     }
 

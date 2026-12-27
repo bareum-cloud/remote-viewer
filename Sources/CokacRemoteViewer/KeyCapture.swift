@@ -242,7 +242,6 @@ final class KeyCapture: @unchecked Sendable {
 
     func checkHealth() {
         _ = verifyTap()
-        router.checkRestore(canObserve: appActive && tapInstalled) // Bareum
         updateSecureInput()
     }
 
@@ -386,7 +385,7 @@ final class KeyCapture: @unchecked Sendable {
         if shouldArm != armed {
             Log.write("armed=\(shouldArm) (tap=\(tap != nil) appActive=\(appActive) viewerFocused=\(viewerFocused) screenOpen=\(screenOpen) remoteShowing=\(remoteShowing) suspend=\(suspendCount) released=\(released))")
             armed = shouldArm
-            router.setArmed(shouldArm, canObserve: appActive && tapInstalled) // Bareum
+            router.setArmed(shouldArm)
             if shouldArm {
                 if !simulated { SymbolicHotKeys.disable() }
                 secureInputReleases = 0
@@ -459,7 +458,7 @@ final class KeyCapture: @unchecked Sendable {
         }
         // Not capturing and not a key this app is still holding on the host: the tap has
         // already let it pass, so leave it to the sign-in form or the local dialog.
-        guard armed || router.isTracking(routed) else { return router.passLocal(routed) } // Bareum
+        guard armed || router.isTracking(routed) else { return false }
         let raw = event.cgEvent?.flags.rawValue ?? UInt64(event.modifierFlags.rawValue)
         return process(routed, flags: KeyRouter.Flags(rawValue: raw), viaApp: true, timestamp: event.timestamp) // Bareum
     }
@@ -469,7 +468,7 @@ final class KeyCapture: @unchecked Sendable {
     @discardableResult
     func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false, // Bareum
                  timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool { // Bareum
-        guard appActive, verifyTap() else { return router.passLocal(routed) } // Bareum
+        guard appActive, verifyTap() else { return false }
         let outcome = router.route(routed, flags: flags, timestamp: timestamp) // Bareum
         if shouldLog(routed, flags: flags) {
             Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")
