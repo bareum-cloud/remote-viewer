@@ -23,6 +23,7 @@ final class LanguageKeyTests: XCTestCase {
         sent = []
         let capture = KeyCapture(simulated: true)
         capture.languageKey = key
+        capture.capsLockAvailable = true
         capture.onForward = { [unowned self] script, _ in self.sent.append(Self.parse(script)) }
         capture.setAppActive(true)
         capture.setViewerFocused(true)
@@ -165,6 +166,72 @@ final class LanguageKeyTests: XCTestCase {
         XCTAssertTrue(sent.isEmpty)
         tapCaps(capture)
         XCTAssertEqual(sent.map(\.description), ["+Lang1[]", "-Lang1[]"])
+    }
+
+    func testOverlapSwitchesBeforeLettersAndUnlocksBeforePassword() {
+        let capture = capture(.controlSpace)
+        caps(capture, down: true, at: 1)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock], timestamp: 1.1)
+        XCTAssertEqual(sent.map(\.description), [
+            "+ControlLeft[ctrl]", "+Space[ctrl]", "-Space[ctrl]", "-ControlLeft[]", "+KeyA[]",
+        ])
+        capture.process(.keyDown(keyCode: 1, isRepeat: false), flags: [], timestamp: 1.2)
+        capture.process(.keyDown(keyCode: 1, isRepeat: true), flags: [], timestamp: 1.3)
+        capture.process(.keyUp(keyCode: 0), flags: [], timestamp: 1.4)
+        caps(capture, down: false, at: 1.8)
+        capture.process(.keyUp(keyCode: 1), flags: [], timestamp: 1.9)
+        XCTAssertEqual(sent.dropFirst(5).map(\.description), ["+KeyS[]", "+KeyS[]", "-KeyA[]", "-KeyS[]"])
+        XCTAssertFalse(capture.capsLockOn)
+
+        sent = []
+        caps(capture, down: true, at: 2)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [], timestamp: 2.5)
+        capture.process(.keyUp(keyCode: 0), flags: [], timestamp: 2.6)
+        caps(capture, down: false, at: 2.7)
+        caps(capture, down: true, at: 3)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [.capsLock], timestamp: 3.1)
+        caps(capture, down: false, at: 3.2)
+        capture.process(.keyUp(keyCode: 0), flags: [.capsLock], timestamp: 3.3)
+        XCTAssertEqual(sent.map(\.description), ["+KeyA[ caps]", "-KeyA[ caps]", "+KeyA[]", "-KeyA[]"])
+    }
+
+    func testLockDuringHoldAndCancellation() {
+        let capture = capture(.auto)
+        let changed = expectation(description: "떼기 전에 대문자 고정")
+        capture.onStateChange = { [weak capture] in
+            if capture?.capsLockOn == true { changed.fulfill() }
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        caps(capture, down: true, at: start)
+        XCTAssertFalse(capture.capsLockOn)
+        wait(for: [changed], timeout: 1.5)
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 0.49)
+        XCTAssertTrue(capture.capsLockOn)
+        caps(capture, down: false, at: start + 0.6)
+        capture.onStateChange = nil
+        tapCaps(capture)
+        caps(capture, down: true, at: ProcessInfo.processInfo.systemUptime)
+        capture.beginSuspend("server editor")
+        capture.endSuspend("server editor")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertFalse(capture.capsLockOn)
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    func testLockedShortcutsAndPasteStayClean() {
+        let capture = capture(.auto)
+        var pastes = 0
+        capture.onNativePaste = { pastes += 1 }
+        caps(capture, down: true, at: 1)
+        caps(capture, down: false, at: 2)
+        for (code, modifier) in [(Int64(15), KeyRouter.Flags.command), (8, .command), (9, .command),
+                                 (8, .control), (0, .option), (15, [.command, .shift]), (0, .shift)] {
+            let flags = modifier.union(.capsLock)
+            capture.process(.keyDown(keyCode: code, isRepeat: false), flags: flags)
+            capture.process(.keyUp(keyCode: code), flags: flags)
+        }
+        XCTAssertEqual(sent.map(\.caps), Array(repeating: false, count: 12) + [true, true])
+        XCTAssertEqual(pastes, 1)
     }
 
     func testComboIsCleanWhileModifiersAreHeld() {

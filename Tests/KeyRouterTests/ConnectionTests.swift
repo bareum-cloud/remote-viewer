@@ -98,6 +98,7 @@ final class ConnectionTests: XCTestCase {
     func testCapsLockAndLetterOutputForEveryLanguageKey() throws {
         connectWithCode()
         let page = try XCTUnwrap(viewer.current?.webView)
+        wait("Mac 상태 응답") { self.capture.capsLockAvailable }
         let settings: [(LanguageKey, Bool, String)] = [
             (.auto, false, "Space ctrl alt"),
             (.auto, true, "CapsLock"),
@@ -132,6 +133,60 @@ final class ConnectionTests: XCTestCase {
                 }
             }
         }
+    }
+
+    func testCapsHostAndIndicatorAfterReloadAndReconnect() throws {
+        connectWithCode()
+        let content = try XCTUnwrap(viewer.window.contentView)
+        func lockAndCheck() throws {
+            wait("현재 연결의 Mac 확인") { self.capture.capsLockAvailable }
+            focus()
+            capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [], timestamp: 1)
+            capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [], timestamp: 2)
+            let indicator = try XCTUnwrap(content.subviews.last as? BareumCapsLockIndicator)
+            XCTAssertEqual(content.subviews.filter { $0 is BareumCapsLockIndicator }.count, 1)
+            for edge in [NSLayoutConstraint.Attribute.top, .trailing] {
+                XCTAssertTrue(content.constraints.contains {
+                    $0.firstItem === indicator && $0.secondItem === content.safeAreaLayoutGuide &&
+                    $0.firstAttribute == edge && $0.secondAttribute == edge
+                })
+            }
+        }
+        try lockAndCheck()
+        viewer.reload()
+        XCTAssertFalse(capture.capsLockAvailable)
+        XCTAssertFalse(content.subviews.contains { $0 is BareumCapsLockIndicator })
+        try lockAndCheck()
+
+        let web = try XCTUnwrap(viewer.current?.webView)
+        _ = js("transport('disconnected', 'open')", in: web)
+        wait("단절") { !self.capture.armed }
+        XCTAssertFalse(capture.capsLockAvailable)
+        XCTAssertFalse(content.subviews.contains { $0 is BareumCapsLockIndicator })
+        _ = js("transport('connected', 'open')", in: web)
+        try lockAndCheck()
+
+        // 이미 떠 있는 표시 위에 새 웹 화면이 붙은 경우도 갱신 한 번에 복구한다.
+        content.addSubview(web, positioned: .above, relativeTo: nil)
+        viewer.captureStateChanged()
+        XCTAssertTrue(content.subviews.last is BareumCapsLockIndicator)
+        XCTAssertEqual(content.subviews.filter { $0 is BareumCapsLockIndicator }.count, 1)
+    }
+
+    func testUnsavedWindowsAndSavedMacLabelDoNotEnableCaps() throws {
+        host.stop()
+        host = try FakeHost(platform: "windows")
+        connectWithCode()
+        wait("로그인 뒤 상태 확인") {
+            self.host.requests.filter { $0.path == "/api/status" && $0.cookie.contains("fake=yes") }.count >= 2
+        }
+        XCTAssertFalse(capture.capsLockAvailable)
+        try viewer.store.save(Server(name: "Mac", address: host.origin.absoluteString, kind: .mac))
+        XCTAssertFalse(capture.capsLockAvailable)
+        capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [], timestamp: 1)
+        capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [], timestamp: 2)
+        XCTAssertFalse(capture.capsLockOn)
+        XCTAssertFalse(viewer.window.contentView!.subviews.contains { $0 is BareumCapsLockIndicator })
     }
 
     func testConnectDisconnectConnectAgain() throws {

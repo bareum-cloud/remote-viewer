@@ -8,7 +8,11 @@ final class BareumCapsLockIndicator: NSVisualEffectView {
             current?.removeFromSuperview()
             return
         }
-        guard current == nil else { return }
+        // 새 웹 화면이 위에 추가되면 제약도 함께 다시 붙인다.
+        if let current {
+            guard content.subviews.last !== current else { return }
+            current.removeFromSuperview()
+        }
 
         let indicator = BareumCapsLockIndicator()
         indicator.translatesAutoresizingMaskIntoConstraints = false
@@ -25,8 +29,8 @@ final class BareumCapsLockIndicator: NSVisualEffectView {
         indicator.addSubview(label)
         content.addSubview(indicator, positioned: .above, relativeTo: nil)
         NSLayoutConstraint.activate([
-            indicator.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
-            indicator.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            indicator.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor, constant: 12),
+            indicator.trailingAnchor.constraint(equalTo: content.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             label.topAnchor.constraint(equalTo: indicator.topAnchor, constant: 6),
             label.bottomAnchor.constraint(equalTo: indicator.bottomAnchor, constant: -6),
             label.leadingAnchor.constraint(equalTo: indicator.leadingAnchor, constant: 10),

@@ -99,9 +99,14 @@ The app refuses to connect to the Mac it runs on, because every key would come b
 - A short **Caps Lock** press switches between Korean and English on the remote computer. Choose the key it sends for
   each server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock support.
   **Send Raw Caps Lock** sends the Caps Lock key itself. Windows defaults to Lang1.
-- On a Mac connection, hold **Caps Lock** for at least half a second and release it to lock uppercase typing.
-  **Caps Lock On** appears over the remote screen. Press briefly again to turn the lock off. The lock also clears
-  on disconnect, server change, or when the viewer loses keyboard focus. Windows hosts ignore this per-key modifier.
+- When remote input becomes ready, the viewer checks `/api/status` using the current signed-in session.
+  Once the host is confirmed as a Mac, hold **Caps Lock** for half a second. **Caps Lock On** appears
+  while the key is still down. A short press or ending capture clears the lock. Only short presses work
+  on Windows or while the host type is unknown.
+- Pressing a letter before half a second counts as a short press. The viewer switches input sources or unlocks
+  before sending the letter. Only letters typed without Command, Control or Option carry the Caps Lock modifier.
+- The viewer restores the local Caps Lock state it found when capture began. If you force quit before it
+  can restore that state, you may need to change it back manually on your Mac.
 - Pressing Caps Lock can also switch the input source on the Mac running the viewer if its macOS setting is enabled.
 
 In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `⌘N` adds, `⌘E` edits and `⌘P` pins.

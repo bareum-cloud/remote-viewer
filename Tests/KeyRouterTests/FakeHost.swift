@@ -25,6 +25,7 @@ final class FakeHost {
     private let lock = NSLock()
     private var log: [Request] = []
     private var sessions = 0
+    private let platform: String
     private let password: Bool
     private let probeStatus: String?
 
@@ -32,13 +33,14 @@ final class FakeHost {
     var origin: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
 
     /// `delay`: 첫 페이지를 이만큼 늦게 준다. `password`: 접속 코드가 아니라 암호를 묻는 CokacRemote 모양의 양식을 준다.
-    init(delay: TimeInterval = 0, readDelay: TimeInterval = 0, password: Bool = false, probeStatus: String? = nil,
+    init(delay: TimeInterval = 0, readDelay: TimeInterval = 0, password: Bool = false, platform: String = "macos", probeStatus: String? = nil,
          deleteReply: DeleteReply = .ok, deletesOnExit: Bool = true, authRedirect: URL? = nil, frame: URL? = nil) throws {
         self.deleteReply = deleteReply
         self.deletesOnExit = deletesOnExit
         self.authRedirect = authRedirect
         self.frame = frame
         self.probeStatus = probeStatus
+        self.platform = platform
         self.password = password
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -151,7 +153,8 @@ final class FakeHost {
                 extra = "Location: /redirected\r\nSet-Cookie: probe=yes; Path=/\r\n"
             }
             sessions += 1
-            body = "{\"ok\":\(request.cookie.contains("fake=yes")),\"id\":\"s\(sessions)\"}"
+            let authenticated = request.cookie.contains("fake=yes")
+            body = "{\"ok\":\(authenticated),\"platform\":\"\(platform)\",\"id\":\"s\(sessions)\"}"
         case ("POST", "/api/offer"):
             body = "{\"sessionID\":\"s\(sessions)\"}"
         case ("POST", "/api/auth"):

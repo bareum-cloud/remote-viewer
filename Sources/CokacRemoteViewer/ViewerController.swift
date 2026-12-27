@@ -246,7 +246,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         session.webView.autoresizingMask = [.width, .height]
         window.contentView!.addSubview(session.webView)
         capture.languageKey = target.languageKey
-        capture.capsLockAvailable = target.kind == .mac // Bareum
+        capture.capsLockAvailable = false // Bareum
         capture.hostSupportsCapsLock = false // Bareum
         Log.write("connection \(session.id): \(target.origin.host ?? "?")")
         showScreen()
@@ -434,7 +434,6 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             target?.languageKey = saved.languageKey
             capture.languageKey = saved.languageKey
             target?.kind = saved.kind // Bareum
-            capture.capsLockAvailable = saved.kind == .mac // Bareum
             if nameChanged { current?.refreshLoginHelp() }
         }
         refresh()

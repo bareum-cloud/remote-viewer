@@ -47,6 +47,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     private(set) var remoteShowing = false
     private(set) var inputGeneration = 0
+    private let capsHost = BareumCapsHost() // Bareum
     private(set) var hostSupportsCapsLock = false // Bareum
     /// The host's sign-in form is on screen (reported by the page bridge).
     private(set) var loginShowing = false
@@ -155,6 +156,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// 응답이나 페이지가 멎어도 전체 대기 시간은 limit 안으로 제한한다.
     func leave(releasing scripts: [String], limit: TimeInterval = 2, completion: @escaping (LogoutResult?) -> Void) {
         code = nil
+        capsHost.reset(capture) // Bareum
         let hadPicture = remoteShowing
         remoteShowing = false
         loginShowing = false
@@ -247,6 +249,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             if remoteShowing && (!showing || inputGeneration != generation) {
                 releaseKeys(capture.stopRemoteInput())
             }
+            capsHost.update(self, capture: capture, showing: showing, generation: generation) // Bareum
             inputGeneration = generation
             remoteShowing = showing
             loginShowing = body["login"] as? Bool == true
@@ -408,6 +411,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard isCurrent else { return }
         Log.write("connection \(id): navigation started: \(origin.host ?? "?")")
         releaseKeys(capture.stopRemoteInput())
+        capsHost.reset(capture) // Bareum
         inputGeneration = 0
         loginShowing = false
         remoteShowing = false

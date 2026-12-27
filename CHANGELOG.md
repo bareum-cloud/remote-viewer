@@ -6,11 +6,10 @@ Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 
 ## 1.2.1 (build 17)
 
-- A short Caps Lock press sends the configured input source shortcut. On Mac connections, hold it
-  for at least half a second and release it to lock uppercase typing. A short press while locked
-  turns it off. The viewer shows the lock over the remote screen and clears it when capture ends.
-- The viewer sends the Caps Lock modifier only on letter keys while its own lock is active.
-  Windows hosts ignore this modifier. The viewer continues to send the selected shortcut on a short press.
+- On confirmed Mac connections, holding Caps Lock for half a second turns on uppercase typing immediately.
+  A short press switches input sources or clears the lock, even when the first letter overlaps the press.
+- Only letters typed without Command, Control or Option carry the Caps Lock modifier. The viewer restores
+  the local Caps Lock state and clears the on-screen indicator when keyboard capture ends.
 
 ## 1.2.0 (build 16)
 

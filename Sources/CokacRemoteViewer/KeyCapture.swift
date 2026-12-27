@@ -78,7 +78,7 @@ final class KeyCapture: @unchecked Sendable {
         set { router.capsLockAvailable = newValue } // Bareum
     } // Bareum
 
-    private var router = BareumKeyRouter() // Bareum
+    private let router: BareumCapsLock // Bareum
     /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).
     private let simulated: Bool
     private let secureInput: SecureInput
@@ -114,13 +114,16 @@ final class KeyCapture: @unchecked Sendable {
 
     init(simulated: Bool = false, secureInput: SecureInput = SecureInput(),
          trusted: (() -> Bool)? = nil, simulatedTapEnabled: @escaping () -> Bool = { true },
-         restoreShortcuts: (() -> Void)? = nil) {
+         restoreShortcuts: (() -> Void)? = nil, localCaps: BareumLocalCaps? = nil) { // Bareum
+        router = BareumCapsLock(local: localCaps ?? (simulated ? nil : BareumHIDCaps())) // Bareum
         self.simulated = simulated
         self.secureInput = secureInput
         self.trusted = trusted ?? (simulated ? { true } : { AXIsProcessTrusted() })
         self.simulatedTapEnabled = simulatedTapEnabled
         self.restoreShortcuts = restoreShortcuts ?? (simulated ? {} : { SymbolicHotKeys.restore() })
         simulatedTap = simulated && self.trusted() && simulatedTapEnabled()
+        router.verifyTap = { [weak self] in self?.verifyTap() == true } // Bareum
+        router.onChange = { [weak self] in self?.onStateChange?() } // Bareum
     }
 
     // MARK: - Lifecycle
@@ -377,8 +380,8 @@ final class KeyCapture: @unchecked Sendable {
         if shouldArm && !armed && !verifyTap() { return }
         if shouldArm != armed {
             Log.write("armed=\(shouldArm) (tap=\(tap != nil) appActive=\(appActive) viewerFocused=\(viewerFocused) screenOpen=\(screenOpen) remoteShowing=\(remoteShowing) suspend=\(suspendCount) released=\(released))")
+            guard router.setArmed(shouldArm) else { return discardTap(permissionGranted: true) } // Bareum
             armed = shouldArm
-            router.setArmed(shouldArm)
             if shouldArm {
                 if !simulated { SymbolicHotKeys.disable() }
                 secureInputReleases = 0
@@ -462,8 +465,7 @@ final class KeyCapture: @unchecked Sendable {
     func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false, // Bareum
                  timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool { // Bareum
         guard appActive, verifyTap() else { return false }
-        let (outcome, capsChanged) = router.route(routed, flags: flags, timestamp: timestamp) // Bareum
-        if capsChanged { onStateChange?() } // Bareum
+        let outcome = router.route(routed, flags: flags, timestamp: timestamp) // Bareum
         if shouldLog(routed, flags: flags) {
             Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")
         }
