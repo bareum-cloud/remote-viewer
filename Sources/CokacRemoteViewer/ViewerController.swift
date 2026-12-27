@@ -179,7 +179,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         list.showOpenConnection(current == nil ? nil : target?.name)
         window.title = target.map { "\($0.name) — \(AppInfo.name)" } ?? AppInfo.name
         capture.secureEntryExpected = screenVisible && current?.loginShowing == true
-        window.subtitle = subtitle(waiting: waiting)
+        captureStateChanged() // Bareum
     }
 
     /// 키가 원격으로 가지 않는 상태와 웹 화면을 기다리는 상태를 알린다.
@@ -199,6 +199,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     func captureStateChanged() {
         window.subtitle = subtitle(waiting: screenVisible && current?.pageArrived != true)
+        BareumCapsLockIndicator.update(in: window.contentView, enabled: capture.capsLockOn) // Bareum
     }
 
     // MARK: - 연결
@@ -215,6 +216,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             target.serverID = saved.id // Bareum
             target.name = saved.name
             target.languageKey = saved.languageKey
+            target.kind = saved.kind // Bareum
         }
         connect(target)
     }
@@ -244,6 +246,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         session.webView.autoresizingMask = [.width, .height]
         window.contentView!.addSubview(session.webView)
         capture.languageKey = target.languageKey
+        capture.capsLockAvailable = target.kind == .mac // Bareum
         capture.hostSupportsCapsLock = false // Bareum
         Log.write("connection \(session.id): \(target.origin.host ?? "?")")
         showScreen()
@@ -430,6 +433,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             target?.name = saved.name
             target?.languageKey = saved.languageKey
             capture.languageKey = saved.languageKey
+            target?.kind = saved.kind // Bareum
+            capture.capsLockAvailable = saved.kind == .mac // Bareum
             if nameChanged { current?.refreshLoginHelp() }
         }
         refresh()

@@ -96,10 +96,13 @@ The app refuses to connect to the Mac it runs on, because every key would come b
   access if prompted or check **System Settings → Privacy & Security → Local Network**. Then click
   **새로고침** (Reload) in the toolbar.
 - If the picture freezes after connecting, choose **보기 → 영상 다시 표시** (View → Show video again).
-- **Caps Lock** switches between Korean and English on the remote computer. Choose the key it sends for each
-  server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock
-  support. **Send Raw Caps Lock** also sends the uppercase state. Windows defaults to Lang1.
-  While connected, pressing Caps Lock also switches between Korean and English on this Mac.
+- A short **Caps Lock** press switches between Korean and English on the remote computer. Choose the key it sends for
+  each server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock support.
+  **Send Raw Caps Lock** sends the Caps Lock key itself. Windows defaults to Lang1.
+- On a Mac connection, hold **Caps Lock** for at least half a second and release it to lock uppercase typing.
+  **Caps Lock On** appears over the remote screen. Press briefly again to turn the lock off. The lock also clears
+  on disconnect, server change, or when the viewer loses keyboard focus. Windows hosts ignore this per-key modifier.
+- Pressing Caps Lock can also switch the input source on the Mac running the viewer if its macOS setting is enabled.
 
 In the server list, `↑` `↓` select, `Return` connects, `Delete` removes, `⌘N` adds, `⌘E` edits and `⌘P` pins.
 
@@ -177,7 +180,7 @@ Bareum Cloud (바름클라우드) modified it on **23 December 2026**:
 
 - A server list is the start screen, with pinned and recent servers. The app no longer connects on launch.
 - You can disconnect and go back to the list without quitting. Each connection gets a new web view.
-- One press of Caps Lock sends one Korean/English switch. The key it sends is set for each server.
+- The keyboard shortcut sent for Korean/English switching is configurable per server.
 - An access code inside an address is separated from it and is not saved with it.
 - The app refuses to connect to the Mac it runs on.
 - Keys are sent only while the picture and the input channel are both ready.

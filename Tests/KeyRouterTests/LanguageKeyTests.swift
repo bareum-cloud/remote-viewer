@@ -65,28 +65,106 @@ final class LanguageKeyTests: XCTestCase {
         XCTAssertTrue(zip(downs, downs.dropFirst()).contains { $1 - $0 < 250 }, "0.2초 연타가 있어야 한다")
     }
 
-    func testFifteenRealPressesSwitchExactlyFifteenTimes() throws {
+    func testRecordingSwitchesAndCapsOnlyReachLettersWhileLocked() throws {
         let signals = try recording()
+        let expectedLocks = [false, false, false, false, false, true, true, false, false, true, true, false, false, false, false]
+        let release = KeyRouter.Event.media(nxKey: 4, down: false, isRepeat: false)
         for (key, supported) in LanguageKey.allCases.map({ ($0, false) }) + [(.auto, true)] {
             let capture = capture(key)
             capture.hostSupportsCapsLock = supported
             let resolved = key.resolved(hostSupportsCapsLock: supported)
+            var locks: [Bool] = []
             for signal in signals {
-                XCTAssertTrue(capture.process(signal.event, flags: signal.flags), "\(signal) 이 이 Mac 에 샜다")
+                let start = sent.count
+                XCTAssertTrue(capture.process(signal.event, flags: signal.flags, timestamp: Double(signal.ms) / 1000))
+                XCTAssertTrue(sent[start...].allSatisfy { !$0.caps })
+                guard signal.event == release else { continue }
+                let expected = expectedLocks[locks.count]
+                locks.append(capture.capsLockOn)
+                // 호스트에 보낼 상태와 이 Mac 이 실어 온 상태를 일부러 다르게 한다.
+                let flags: KeyRouter.Flags = expected ? [] : [.capsLock]
+                for event in [KeyRouter.Event.keyDown(keyCode: 0, isRepeat: false),
+                              .keyDown(keyCode: 0, isRepeat: true), .keyUp(keyCode: 0),
+                              .keyDown(keyCode: 18, isRepeat: false), .keyUp(keyCode: 18)] {
+                    capture.process(event, flags: flags)
+                }
+                XCTAssertEqual(sent.suffix(5).map(\.caps), [expected, expected, expected, false, false])
             }
+            XCTAssertEqual(locks, expectedLocks)
             let last = KeyMap.keys[resolved.keyCodes.last!]!.code
             // 기록에는 사람이 직접 누른 Control+Space 가 한 번 있다.
             let typed = resolved == .controlSpace ? 1 : 0
             let presses = sent.filter { sentKey in
                 sentKey.code == last && sentKey.down && (resolved != .controlOptionSpace || sentKey.modifiers == "ctrl+alt")
             }
-            XCTAssertEqual(presses.count, 15 + typed, "\(key)")
-            let expectedCaps = signals.filter { signal in
-                signal.event == .media(nxKey: 4, down: true, isRepeat: false)
-                    && key == .capsLock && signal.flags.contains(.capsLock)
-            }.count
-            XCTAssertEqual(presses.filter(\.caps).count, expectedCaps, "\(key)")
+            XCTAssertEqual(presses.count, 9 + typed, "\(key)")
         }
+    }
+
+    private func caps(_ capture: KeyCapture, down: Bool, at time: TimeInterval, repeatKey: Bool = false) {
+        XCTAssertTrue(capture.process(.media(nxKey: 4, down: down, isRepeat: repeatKey), flags: [.capsLock], timestamp: time))
+    }
+
+    private func tapCaps(_ capture: KeyCapture) {
+        caps(capture, down: true, at: 1)
+        caps(capture, down: false, at: 1.1)
+    }
+
+    func testCapsLockNeedsAPairAndNotifiesOnlyWhenLockChanges() {
+        let capture = capture(.auto)
+        var lockChanges: [Bool] = []
+        capture.onStateChange = { [weak capture] in
+            if let capture { lockChanges.append(capture.capsLockOn) }
+        }
+        caps(capture, down: false, at: 0)
+        caps(capture, down: true, at: 1)
+        caps(capture, down: true, at: 1.4, repeatKey: true)
+        XCTAssertTrue(sent.isEmpty)
+        caps(capture, down: false, at: 1.5)
+        caps(capture, down: false, at: 1.6)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertTrue(capture.capsLockOn)
+        capture.process(.media(nxKey: 0, down: true, isRepeat: false), flags: [.capsLock])
+        capture.process(.flagsChanged(keyCode: 56), flags: [.capsLock, .shift])
+        XCTAssertEqual(sent.map(\.caps), [false, false])
+        caps(capture, down: true, at: 2)
+        caps(capture, down: false, at: 2.1)
+        XCTAssertEqual(lockChanges, [true, false])
+        XCTAssertEqual(sent.map(\.code), ["AudioVolumeUp", "ShiftLeft"])
+    }
+
+    func testCaptureBoundariesClearLockAndPendingPress() {
+        let boundaries: [(KeyCapture) -> Void] = [
+            { _ = $0.stopRemoteInput(); $0.setRemoteShowing(true) },
+            { _ = $0.closeScreen(); $0.openScreen() },
+            { $0.setAppActive(false); $0.setAppActive(true) },
+            { $0.setViewerFocused(false); $0.setViewerFocused(true) },
+        ]
+        for boundary in boundaries {
+            let capture = capture(.auto)
+            caps(capture, down: true, at: 1)
+            caps(capture, down: false, at: 2)
+            XCTAssertTrue(capture.capsLockOn)
+            caps(capture, down: true, at: 3)
+            boundary(capture)
+            XCTAssertFalse(capture.capsLockOn)
+            caps(capture, down: false, at: 4)
+            XCTAssertFalse(capture.capsLockOn)
+            XCTAssertTrue(sent.isEmpty)
+            tapCaps(capture)
+            XCTAssertEqual(sent.filter(\.down).map(\.code), ["ControlLeft", "AltLeft", "Space"])
+        }
+    }
+
+    func testWindowsKeepsShortSwitchAndDoesNotShowAnUnsupportedLock() {
+        let capture = capture(.lang1)
+        capture.capsLockAvailable = false
+        caps(capture, down: true, at: 0)
+        caps(capture, down: false, at: 0.8)
+        XCTAssertFalse(capture.capsLockOn)
+        XCTAssertTrue(sent.isEmpty)
+        tapCaps(capture)
+        XCTAssertEqual(sent.map(\.description), ["+Lang1[]", "-Lang1[]"])
     }
 
     func testComboIsCleanWhileModifiersAreHeld() {
@@ -95,7 +173,7 @@ final class LanguageKeyTests: XCTestCase {
         capture.process(.flagsChanged(keyCode: 56), flags: .init(rawValue: 0x0002_0102))
         capture.process(.flagsChanged(keyCode: 55), flags: .init(rawValue: 0x0012_010A))
         sent = []
-        capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: .init(rawValue: 0x0013_010A))
+        tapCaps(capture)
         XCTAssertEqual(sent.map(\.description), [
             "-MetaLeft[shift]", "-ShiftLeft[]",
             "+ControlLeft[ctrl]", "+AltLeft[ctrl+alt]", "+Space[ctrl+alt]",
@@ -115,7 +193,7 @@ final class LanguageKeyTests: XCTestCase {
             let capture = capture(.controlSpace)
             let flags = KeyRouter.Flags(rawValue: held == 59 ? 0x0004_0101 : 0x0004_2100)
             capture.process(.flagsChanged(keyCode: held), flags: flags)
-            capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: flags)
+            tapCaps(capture)
             var down = Set<String>()
             for key in sent {
                 if key.down { XCTAssertTrue(down.insert(key.code).inserted, "\(key) 를 두 번 눌렀다") }
@@ -132,13 +210,11 @@ final class LanguageKeyTests: XCTestCase {
                                   "-Space[ctrl+alt]", "-AltLeft[ctrl]", "-ControlLeft[]"],
             .controlSpace: ["+ControlLeft[ctrl]", "+Space[ctrl]", "-Space[ctrl]", "-ControlLeft[]"],
             .lang1: ["+Lang1[]", "-Lang1[]"],
-            .capsLock: ["+CapsLock[ caps]", "-CapsLock[ caps]"],
+            .capsLock: ["+CapsLock[]", "-CapsLock[]"],
         ]
         for (key, want) in expected {
             let capture = capture(key)
-            capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
-            capture.process(.media(nxKey: 4, down: true, isRepeat: true), flags: [.capsLock])
-            capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [.capsLock])
+            tapCaps(capture)
             XCTAssertEqual(sent.map(\.description), want)
         }
         XCTAssertEqual(Server.Kind.mac.defaultLanguageKey, .auto)
@@ -147,15 +223,15 @@ final class LanguageKeyTests: XCTestCase {
 
     func testAutoUsesOnlyTheCurrentHostsKnownCapability() {
         let automatic = capture(.auto)
-        automatic.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
+        tapCaps(automatic)
         XCTAssertEqual(sent.filter { $0.down }.map(\.code), ["ControlLeft", "AltLeft", "Space"])
         sent = []
         automatic.hostSupportsCapsLock = true
-        automatic.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
+        tapCaps(automatic)
         XCTAssertEqual(sent.map(\.description), ["+CapsLock[]", "-CapsLock[]"])
         sent = []
         automatic.hostSupportsCapsLock = false
-        automatic.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [])
+        tapCaps(automatic)
         XCTAssertEqual(sent.filter { $0.down }.map(\.code), ["ControlLeft", "AltLeft", "Space"])
     }
 

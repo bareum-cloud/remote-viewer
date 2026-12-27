@@ -72,7 +72,13 @@ final class KeyCapture: @unchecked Sendable {
         set { router.hostSupportsCapsLock = newValue } // Bareum
     } // Bareum
 
-    private var router = KeyRouter()
+    var capsLockOn: Bool { router.capsLockOn } // Bareum
+    var capsLockAvailable: Bool { // Bareum
+        get { router.capsLockAvailable } // Bareum
+        set { router.capsLockAvailable = newValue } // Bareum
+    } // Bareum
+
+    private var router = BareumKeyRouter() // Bareum
     /// 이벤트 탭도 시스템 단축키도 건드리지 않고 판정만 돌린다(시험).
     private let simulated: Bool
     private let secureInput: SecureInput
@@ -423,7 +429,7 @@ final class KeyCapture: @unchecked Sendable {
             routed = media
         }
 
-        return process(routed, flags: flags, viaApp: false) ? nil : pass
+        return process(routed, flags: flags, viaApp: false, timestamp: Double(event.timestamp) / 1_000_000_000) ? nil : pass // Bareum
     }
 
     /// A key event that reached this app instead of being consumed by the tap. True if it
@@ -447,15 +453,17 @@ final class KeyCapture: @unchecked Sendable {
         // already let it pass, so leave it to the sign-in form or the local dialog.
         guard armed || router.isTracking(routed) else { return false }
         let raw = event.cgEvent?.flags.rawValue ?? UInt64(event.modifierFlags.rawValue)
-        return process(routed, flags: KeyRouter.Flags(rawValue: raw), viaApp: true)
+        return process(routed, flags: KeyRouter.Flags(rawValue: raw), viaApp: true, timestamp: event.timestamp) // Bareum
     }
 
     /// Routes one key event, from the tap or from the app's own event stream. True if the
     /// event was consumed.
     @discardableResult
-    func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false) -> Bool {
+    func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false, // Bareum
+                 timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool { // Bareum
         guard appActive, verifyTap() else { return false }
-        let outcome = router.route(routed, flags: flags)
+        let (outcome, capsChanged) = router.route(routed, flags: flags, timestamp: timestamp) // Bareum
+        if capsChanged { onStateChange?() } // Bareum
         if shouldLog(routed, flags: flags) {
             Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")
         }

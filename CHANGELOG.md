@@ -4,6 +4,14 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
+## 1.2.1 (build 17)
+
+- A short Caps Lock press sends the configured input source shortcut. On Mac connections, hold it
+  for at least half a second and release it to lock uppercase typing. A short press while locked
+  turns it off. The viewer shows the lock over the remote screen and clears it when capture ends.
+- The viewer sends the Caps Lock modifier only on letter keys while its own lock is active.
+  Windows hosts ignore this modifier. The viewer continues to send the selected shortcut on a short press.
+
 ## 1.2.0 (build 16)
 
 - Merged CokacRemote Viewer 1.0.10 and used its F20 remap with the configured input-source shortcut.

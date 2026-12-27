@@ -112,21 +112,24 @@ final class ConnectionTests: XCTestCase {
             capture.hostSupportsCapsLock = supported
             for locked in [false, true] {
                 let before = js("keys.length", in: page) as? Int ?? 0
-                capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock])
+                capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock], timestamp: 1)
                 capture.process(.flagsChanged(keyCode: 57), flags: [.capsLock])
                 if locked {
-                    capture.process(.media(nxKey: 4, down: true, isRepeat: true), flags: [.capsLock])
+                    capture.process(.media(nxKey: 4, down: true, isRepeat: true), flags: [.capsLock], timestamp: 1.2)
                 }
                 let flags: KeyRouter.Flags = locked ? [.capsLock] : []
-                capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: flags)
+                capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: flags, timestamp: locked ? 2 : 1.1)
                 capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: flags)
                 capture.process(.keyUp(keyCode: 0), flags: flags)
 
                 let events = try XCTUnwrap(js("keys.slice(\(before))", in: page) as? [String])
-                let expectedSwitch = "+" + switchKey + (key == .capsLock ? " caps" : "")
-                XCTAssertEqual(events.filter { $0 == expectedSwitch }.count, 1, "\(key), \(locked): \(events)")
-                let suffix = locked && key == .capsLock ? " caps" : ""
+                XCTAssertEqual(events.filter { $0 == "+" + switchKey }.count, locked ? 0 : 1, "\(key), \(locked): \(events)")
+                let suffix = locked ? " caps" : ""
                 XCTAssertEqual(Array(events.suffix(2)), ["+KeyA" + suffix, "-KeyA" + suffix], "\(key), \(locked)")
+                if locked {
+                    capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [], timestamp: 3)
+                    capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [], timestamp: 3.1)
+                }
             }
         }
     }
@@ -469,7 +472,8 @@ final class ConnectionTests: XCTestCase {
         connectWithCode()
         let webView = try XCTUnwrap(viewer.current?.webView)
         capture.process(.flagsChanged(keyCode: 56), flags: .init(rawValue: 0x0003_0102))
-        capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: .init(rawValue: 0x0003_0102))
+        capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: .init(rawValue: 0x0003_0102), timestamp: 1)
+        capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: .init(rawValue: 0x0003_0102), timestamp: 1.1)
         XCTAssertEqual(js("keys", in: webView) as? [String], [
             "+ShiftLeft shift", "-ShiftLeft", "+ControlLeft ctrl", "+AltLeft ctrl alt", "+Space ctrl alt",
             "-Space ctrl alt", "-AltLeft ctrl", "-ControlLeft", "+ShiftLeft shift",

@@ -55,7 +55,8 @@ enum Strings {
     static let languageKey = text("한/영 전환으로 보낼 키", "Key to Send When Switching Input Sources")
     static let addServer = text("서버 추가", "Add Server")
     static let editServer = text("서버 수정", "Edit Server")
-    static let languageHelp = text("한/영 키(Caps Lock)를 누르면 그 컴퓨터에 이 키를 보냅니다. 그 컴퓨터의 입력 소스 전환 단축키와 같아야 합니다.", "Caps Lock sends the selected key to the remote computer. Match it to the input source shortcut on that computer.")
+    static let languageHelp = text("Caps Lock을 짧게 누르면 선택한 한/영 키를 보냅니다. ‘Caps Lock 신호 그대로’는 Caps Lock 키를 보냅니다.",
+                                   "A short press sends the selected input source shortcut. Send Raw Caps Lock sends the Caps Lock key itself.")
     static let languageSwitch = text("한/영 전환", "Switch Input Source")
     static let save = text("저장", "Save")
     static let online = text("켜짐", "Online")
@@ -98,8 +99,9 @@ enum Strings {
     static let reloadHelp = text("이 서버에 새로 연결합니다", "Reconnect to this server")
     static let lang1 = text("한/영 키 (Lang1)", "Korean/English Key (Lang1)")
     static let rawCapsLock = text("Caps Lock 신호 그대로", "Send Raw Caps Lock")
-    static let rawCapsLockHelp = text("「Caps Lock 신호 그대로」에서 길게 눌러 대문자 고정을 켜면 원격에도 대문자로 들어갑니다.",
-                                     "With Send Raw Caps Lock, holding Caps Lock to turn it on also enables uppercase typing on the remote computer.")
+    static let capsLockHelp = text("Mac에 연결했을 때 Caps Lock을 길게 눌렀다 떼면 대문자 고정이 켜집니다. 다시 짧게 누르면 풀립니다.",
+                                   "On Mac connections, hold and release Caps Lock to lock uppercase typing. Press it briefly again to turn the lock off.")
+    static let capsLockOn = text("대문자 고정 켜짐", "Caps Lock On")
     static let needsAccessibility = text("⚠︎ 손쉬운 사용 권한이 필요합니다", "⚠︎ Accessibility permission is required")
     static let tapUnavailable = text("⚠︎ 이 Mac에 키를 보냅니다. 키보드 가로채기를 복구하는 중입니다", "⚠︎ Keys go to this Mac while keyboard capture is being restored")
     static let anotherApp = text("다른 앱", "Another app")
