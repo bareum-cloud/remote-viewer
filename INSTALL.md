@@ -116,15 +116,17 @@ codesign --verify --deep --strict "build/Bareum Remote Viewer.app" && echo "sign
 If an earlier Viewer is there, the person quits it with `⌘Q` in its window or from its Dock icon. Use the folder found in step 1.
 For a fresh installation, use `/Applications` with an administrator account, or `$HOME/Applications` otherwise.
 
+If the chosen folder is `$HOME/Applications`, change the first line below to `applications_dir="$HOME/Applications"`.
+Use the same value in the following steps.
+
 ```sh
 applications_dir="/Applications"
 bash scripts/install-viewer.sh "build/Bareum Remote Viewer.app" "$applications_dir"
 ```
 
-Set `applications_dir="$HOME/Applications"` instead if that is the chosen folder. Use the same value in the following steps.
 The script copies the app to a new folder on the same volume and verifies its signature before replacing the existing app.
 For Viewer 1.1.0 it puts the new app in place before moving the old name aside. If the script prints `Previous app:`, keep that full
-path for rollback. Backups are in hidden folders named `.bareum-viewer-install-…` next to the app.
+path for rollback. Backups are in hidden folders named `.bareum-viewer-install.…` next to the app.
 
 ## 6. Check
 
@@ -181,7 +183,7 @@ These stay behind. The person can delete them:
 - `~/Library/Application Support/BareumRemote/`: the server list and the log
 - Saved access keys. Remove each server in the app before uninstalling to delete its key and sign-in cookie
 - `~/bareum-build/`: the source
-- The previous apps in `.bareum-viewer-install-…` folders next to the installed app
+- The previous apps in `.bareum-viewer-install.…` folders next to the installed app
 - The entries in Privacy & Security
 
 ## Common errors

@@ -116,15 +116,16 @@ codesign --verify --deep --strict "build/Bareum Remote Viewer.app" && echo "sign
 옛 Viewer가 있으면 사람이 그 창에서 `⌘Q`를 누르거나 Dock 아이콘에서 종료합니다. 1단계에서 찾은 폴더를 씁니다.
 처음 설치하고 관리자 계정이면 `/Applications`, 관리자 계정이 아니면 `$HOME/Applications`를 씁니다.
 
+선택한 폴더가 `$HOME/Applications`이면 아래 첫 줄을 `applications_dir="$HOME/Applications"`로 바꿉니다. 이후 단계에서도 같은 값을 씁니다.
+
 ```sh
 applications_dir="/Applications"
 bash scripts/install-viewer.sh "build/Bareum Remote Viewer.app" "$applications_dir"
 ```
 
-선택한 폴더가 `$HOME/Applications`이면 `applications_dir="$HOME/Applications"`로 정합니다. 이후 단계에서도 같은 값을 씁니다.
 스크립트는 같은 볼륨의 새 폴더에 앱을 복사하고 서명을 확인한 뒤 기존 앱을 교체합니다. Viewer 1.1.0의 경우 새 앱을 먼저 놓고 나서
 옛 이름의 앱을 따로 보관합니다. `Previous app:` 뒤의 전체 경로는 되돌릴 때 필요하니 적어 둡니다. 이전 앱은 앱 옆의
-`.bareum-viewer-install-…`으로 시작하는 숨은 폴더에 남습니다.
+`.bareum-viewer-install.…`으로 시작하는 숨은 폴더에 남습니다.
 
 ## 6. 확인하기
 
@@ -181,7 +182,7 @@ bash scripts/install-viewer.sh "<이전 앱 위치>" "$applications_dir"
 - `~/Library/Application Support/BareumRemote/`: 서버 목록과 기록
 - 저장한 액세스 키. 앱을 지우기 전에 앱에서 서버를 지우면 키와 로그인 쿠키도 지워집니다
 - `~/bareum-build/`: 소스
-- 설치한 앱 옆의 `.bareum-viewer-install-…` 폴더에 보관한 이전 앱
+- 설치한 앱 옆의 `.bareum-viewer-install.…` 폴더에 보관한 이전 앱
 - 개인정보 보호 및 보안의 항목
 
 ## 흔한 오류
