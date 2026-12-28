@@ -11,7 +11,7 @@ final class AccessFormWebViewTests: XCTestCase {
     private var page: WKWebView { viewer.current!.webView }
     private var posts: [FakeHost.Request] { host.requests.filter { $0.path == "/api/auth" } }
 
-    private func setup(_ sample: String? = nil) throws {
+    private func setup(_ sample: String? = nil, codes: AccessCodeStore = MemoryAccessCodes()) throws {
         _ = NSApplication.shared
         host = try FakeHost()
         if let sample {
@@ -50,7 +50,7 @@ final class AccessFormWebViewTests: XCTestCase {
         }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/servers.json")
         let capture = KeyCapture(simulated: true, secureInput: .init(isOn: { false }, ownerPID: { nil }, releaseOwn: {}))
-        viewer = ViewerController(store: ServerStore(file: file), capture: capture, dataStore: .nonPersistent(),
+        viewer = ViewerController(codes: codes, store: ServerStore(file: file), capture: capture, dataStore: .nonPersistent(),
                                   isThisMac: { _ in false })
         server = Server(name: "Test", address: host.origin.absoluteString)
         try viewer.store.save(server)
@@ -113,6 +113,24 @@ final class AccessFormWebViewTests: XCTestCase {
                 if mode == "link" { XCTAssertTrue(try viewer.codes.get(server)?.code == "unused") }
             }
         }
+    }
+
+    func testManualReservationFailureDoesNotSend() throws {
+        final class ReadOnlyStore: AccessCodeStore {
+            var record: AccessCode?
+            func get(_ server: Server) -> AccessCode? { record }
+            func put(_ value: AccessCode?, for server: Server) throws { throw KeychainFailure(status: -1) }
+        }
+        let codes = ReadOnlyStore()
+        try setup(codes: codes)
+        defer { close() }
+        viewer.connect(server: server)
+        until { self.viewer.current?.loginShowing == true }
+        codes.record = AccessCode("wrong", rejected: true)
+        XCTAssertTrue(check("authToken.value = 'wrong'; authForm.requestSubmit(); true"))
+        until { self.check("!authError.hidden") }
+        XCTAssertTrue(posts.isEmpty)
+        XCTAssertTrue(codes.record?.rejected == true)
     }
 
     func testManualResultDuringLeave() throws {
@@ -271,7 +289,19 @@ final class AccessFormWebViewTests: XCTestCase {
             authToken.value = 'wrong'; authForm.requestSubmit(); true
             """))
             until { !self.posts.isEmpty && self.host.requests.contains { $0.path == "/api/offer" } }
+            XCTAssertNotNil(try viewer.codes.get(server)?.pending)
+            let retiring = page
             viewer.disconnect()
+            var loginOnly: Bool?
+            retiring.evaluateJavaScript("""
+            (() => {
+              const handlers = window.webkit.messageHandlers;
+              return !!handlers.bareumAuth && !handlers.trvClipboardRead && !handlers.trvClipboard &&
+                !handlers.trvStats && !handlers.trvState;
+            })()
+            """) { value, _ in loginOnly = value as? Bool ?? false }
+            until { loginOnly != nil }
+            XCTAssertTrue(loginOnly == true)
             if !late {
                 until(1) { (try? self.viewer.codes.get(self.server))?.rejected == true }
                 XCTAssertFalse(viewer.leaving.isEmpty)
@@ -279,6 +309,13 @@ final class AccessFormWebViewTests: XCTestCase {
             until { self.viewer.leaving.isEmpty }
             if late { RunLoop.main.run(until: Date().addingTimeInterval(0.7)) }
             XCTAssertTrue(try viewer.codes.get(server)?.rejected == !late)
+            XCTAssertEqual(try viewer.codes.get(server)?.pending != nil, late)
+            if late {
+                viewer.connect(server: server)
+                until { self.viewer.current?.loginShowing == true }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                XCTAssertEqual(posts.count, 1)
+            }
             XCTAssertNil(viewer.window.attachedSheet)
         }
     }

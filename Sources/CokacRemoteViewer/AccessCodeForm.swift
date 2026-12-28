@@ -12,27 +12,32 @@ enum AccessCodeForm {
     function locked() {
       return [...document.querySelectorAll('#unlockForm')].some(visible);
     }
-    function accessForm(ticket) {
+    function identifyAccessForm(ticket) {
       const form = unique('authForm'), connection = unique('connection');
       if (window !== window.top || !form || !connection?.contains(form) || form.tagName !== 'FORM' ||
           !visible(form) || locked() || form.matches(':disabled') || form.hasAttribute('disabled') ||
-          form.classList.contains('pending') || form.parentElement.closest('[inert]')) return;
+          form.parentElement.closest('[inert]')) return;
       if (ticket ? (!form.inert || form.dataset.bareumTicket !== ticket) : form.inert) return;
       const fields = [...form.querySelectorAll('input')];
       const ids = ['authToken','authDigit2','authDigit3','authDigit4','authDigit5','authDigit6'];
-      const usable = node => visible(node) && node.form === form && !node.matches(':disabled') &&
+      const belongs = node => visible(node) && node.form === form &&
         !node.readOnly && (!node.closest('[inert]') || node.closest('[inert]') === form);
-      if (fields.some((f, i) => !ids[i] || f !== unique(ids[i]) || !usable(f))) return;
+      if (fields.some((f, i) => !ids[i] || f !== unique(ids[i]) || !belongs(f) || f.matches(':disabled'))) return;
       if ([...form.elements].some(e => e.tagName === 'INPUT' && !fields.includes(e))) return;
       const submits = [...form.elements].filter(e => e.type === 'submit' || e.type === 'image');
       const groups = form.querySelectorAll('.authCode');
+      const pending = form.classList.contains('pending') || !!submits[0]?.matches(':disabled');
       if (fields.length === 1 && fields[0].type === 'password' && !groups.length &&
           fields[0].getAttribute('data-i18n-placeholder') === 'conn.authPlaceholder' &&
           !document.querySelector('[id^="authDigit"]') && submits.length === 1 &&
-          submits[0] === unique('authSubmit') && usable(submits[0])) return {form, fields, kind:'single'};
+          submits[0] === unique('authSubmit') && belongs(submits[0])) return {form, fields, kind:'single', pending};
       if (fields.length === 6 && groups.length === 1 && !submits.length && !document.querySelector('#authSubmit') &&
           fields.every(f => groups[0].contains(f) && f.type === 'text' && f.autocomplete === 'one-time-code' &&
-            !f.hasAttribute('data-i18n-placeholder'))) return {form, fields, kind:'six'};
+            !f.hasAttribute('data-i18n-placeholder'))) return {form, fields, kind:'six', pending};
+    }
+    function accessForm(ticket) {
+      const box = identifyAccessForm(ticket);
+      if (!box?.pending) return box;
     }
     """#
 
@@ -108,8 +113,9 @@ enum AccessCodeForm {
         touched = true;
         if (name === 'compositionstart') composing = true;
         if (name === 'compositionend') composing = false;
-        const box = accessForm();
+        const box = identifyAccessForm();
         if (!box?.fields.includes(event.target)) return;
+        if (name === 'paste' && (box.pending || authenticating || leaving)) return cancel(event);
         if (name === 'paste') pasteCode(event, box);
         if (name === 'input') notice('');
       }, true);
@@ -119,7 +125,7 @@ enum AccessCodeForm {
       if (event.target?.id !== 'authForm') return;
       if (leaving || held || !allowed()) return cancel(event);
       touched = true;
-      const box = accessForm();
+      const box = identifyAccessForm();
       if (box && box.form === event.target) {
         const current = submission = {event,kind:box.kind};
         setTimeout(() => { if (submission === current) submission = null; }, 0);

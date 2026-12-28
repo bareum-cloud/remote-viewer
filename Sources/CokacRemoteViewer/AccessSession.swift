@@ -13,17 +13,17 @@ extension RemoteSession {
         }
         guard owner.current === self, let name = body["kind"] as? String, let kind = AccessFormKind(rawValue: name),
               let token = body["token"] as? String, !token.isEmpty else { return false }
-        accessFlow.used = true
+        accessFlow.use = .manual
         code = nil
         guard let server = owner.loginServer(self) else { return "" }
         do {
             guard let attempt = try owner.access.begin(sessionID: id, document: document, server: server,
-                                                       kind: kind, manual: token, codes: owner.codes) else { return "" }
+                                                       kind: kind, manual: token, codes: owner.codes) else { return false }
             manualLogins[attempt.id] = attempt
             return attempt.id.uuidString
         } catch {
             owner.tell(error.localizedDescription)
-            return "" // 저장소를 읽지 못해도 직접 접속은 가능하다.
+            return false // 등록 서버의 미결 기록을 보장할 수 없으면 전송하지 않는다.
         }
     }
 
@@ -75,7 +75,7 @@ extension RemoteSession {
 
     private func sendLogin(_ owner: ViewerController, _ attempt: AccessAttempt, ticket: String, kind: AccessFormKind) {
         let originalLink = code
-        accessFlow.used = true
+        accessFlow.use = .automatic(attempt.id)
         code = nil
         automaticLogin.enter()
         webView.callAsyncJavaScript(AccessLogin.send, arguments: [
@@ -84,11 +84,11 @@ extension RemoteSession {
             defer { automaticLogin.leave() }
             let outcome = (try? result.get() as? String).flatMap(AccessOutcome.init(rawValue:)) ?? .unknown
             owner.completeLogin(attempt, outcome: outcome)
-            if outcome == .unsent { accessFlow.used = false }
-            else { Log.write("authentication request completed") }
+            let restore = outcome == .unsent && accessFlow.undoAutomatic(attempt.id)
+            if outcome != .unsent { Log.write("authentication request completed") }
             guard let self, owner.current === self else { return }
             if self.loginDocument == attempt.document { self.releaseLogin(ticket, outcome) }
-            if outcome == .unsent {
+            if restore {
                 self.code = originalLink
                 self.prepareLogin()
             }

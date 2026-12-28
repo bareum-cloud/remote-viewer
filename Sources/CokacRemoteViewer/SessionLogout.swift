@@ -10,6 +10,7 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
       // Bareum — 인증과 세션 정리를 같은 fetch에서 추적한다.
       const fetch = window.fetch.bind(window), ids = new Set(), pending = new Set();
       let leaving = false, uncertain = false, opened = false;
+      let authenticating = 0;
       function track(work) {
         pending.add(work);
         work.finally(() => pending.delete(work));
@@ -19,7 +20,8 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
         let target;
         try { target = authTarget(url, options); } catch { return Promise.reject(new TypeError()); }
         if (target) {
-          const work = authenticate(target, url, options);
+          authenticating++;
+          const work = authenticate(target, url, options).finally(() => authenticating--);
           track(work.then(() => {}, () => {}));
           return work;
         }

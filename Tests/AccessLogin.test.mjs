@@ -4,6 +4,51 @@ import { fixture } from './AccessFixture.mjs';
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+function blocked(page, field, text) {
+  const event = new Event('paste', {cancelable:true});
+  Object.defineProperty(event, 'target', {value:field});
+  let reachedHost = false;
+  const host = () => { reachedHost = true; };
+  page.window.addEventListener('paste', host);
+  event.clipboardData = {getData: () => text};
+  page.window.dispatchEvent(event);
+  page.window.removeEventListener('paste', host);
+  return event.defaultPrevented && !reachedHost;
+}
+
+for (const six of [false,true]) {
+  test('waiting form blocks every paste before the host sees it: ' + (six ? 'six' : 'single'), () => {
+    const p = fixture({six});
+    let waiting = true;
+    if (six) p.form.classList.contains = name => name === 'pending' && waiting;
+    else p.ids.authSubmit.matches = selector => selector === ':disabled' && waiting;
+    assert.equal(p.login.inspect().ready,false);
+    for (const field of p.fields) {
+      for (const text of ['https://other.example/t/sample', 'https://example.org/t/sample', 'x']) {
+        assert.ok(blocked(p,field,text));
+      }
+    }
+    assert.ok(p.fields.every(f => !f.value));
+    assert.equal(p.requests.length,0);
+    waiting = false;
+    assert.equal(blocked(p,p.fields[0],'x'),false);
+  });
+}
+
+test('paste stays blocked until all manual requests settle even without host indicators', async () => {
+  const p = fixture({six:true});
+  const first = p.submit('first'), last = p.submit('last');
+  const paste = () => blocked(p,p.fields[5],'x');
+  assert.ok(paste());
+  await tick();
+  p.requests[1].done(200);
+  await last;
+  assert.ok(paste());
+  p.requests[0].reject(new TypeError());
+  await assert.rejects(first);
+  assert.equal(paste(),false);
+});
+
 test('unobserved auth cannot follow an external base or destination', async () => {
   const {window,document,requests,submit} = fixture();
   const post = {method:'post'};
@@ -25,6 +70,7 @@ test('origin is checked again after the request number arrives', async () => {
   p.document.baseURI = 'https://other.example/';
   await assert.rejects(work);
   assert.equal(p.requests.length,0);
+  assert.equal(p.posted.at(-1).outcome,'unsent');
 });
 
 test('password field is never read or remembered', async () => {

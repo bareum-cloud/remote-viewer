@@ -2,8 +2,16 @@
 import AppKit
 
 final class AccessFlow {
-    var used = false
+    enum Use: Equatable { case automatic(UUID), manual }
+    var use: Use?
+    var used: Bool { use != nil }
     var reserving = false
+
+    func undoAutomatic(_ id: UUID) -> Bool {
+        guard use == .automatic(id) else { return false }
+        use = nil
+        return true
+    }
 }
 
 enum AccessFormKind: String {
@@ -47,6 +55,7 @@ struct AccessAttempt {
     let server: Server?
     let generation: Int
     let record: AccessCode?
+    let previousPending: UUID?
     let matches: Bool
 }
 
@@ -66,11 +75,13 @@ final class AccessLedger {
         let saved = record.flatMap { kind.submitted($0.code) }
         let automatic = link.map { kind.submitted($0) } ?? saved
         guard let token = manual ?? automatic, !token.isEmpty else { return nil }
-        let matches = token == saved
+        // 수동 요청 본문은 그대로 보존하고 비교할 때만 양쪽에 같은 규칙을 적용한다.
+        let matches = saved != nil && kind.submitted(token) == saved
         let id = UUID()
-        if let server, matches && manual == nil {
-            // 같은 링크도 저장 값의 미결을 덮어쓰거나 거절을 우회하지 않는다.
-            guard record?.rejected == false, record?.pending == nil else { return nil }
+        let previousPending = record?.pending
+        if let server, matches {
+            // 직접 입력만 보류 중인 값을 다시 시도할 수 있다. 전송 전 기록은 모두 같다.
+            guard manual != nil || (record?.rejected == false && record?.pending == nil) else { return nil }
             record?.pending = id
             try codes.put(record, for: server)
             changed(server)
@@ -79,7 +90,7 @@ final class AccessLedger {
         return AccessAttempt(id: id, document: document, sessionID: sessionID,
                              source: manual != nil ? .manual : link == nil ? .saved : .link,
                              token: token, server: server, generation: server.flatMap { generations[$0.accessAccount] } ?? 0,
-                             record: record, matches: matches)
+                             record: record, previousPending: previousPending, matches: matches)
     }
 
     func valid(_ attempt: AccessAttempt, live: Server?, codes: AccessCodeStore) throws -> Bool {
@@ -97,18 +108,18 @@ final class AccessLedger {
         guard attempt.matches, var record = attempt.record else {
             return outcome == .accepted && attempt.source == .manual ? .ask : .none
         }
-        let automatic = attempt.source != .manual
-        guard !automatic || record.pending == attempt.id else { return .none }
+        guard record.pending == attempt.id else { return .none }
         switch outcome {
-        case .accepted, .denied: record.rejected = outcome == .denied
-        case .expired, .retry, .unsent: guard automatic else { return .none }
+        case .accepted, .denied:
+            record.rejected = outcome == .denied
+            record.pending = nil
+        case .expired, .retry, .unsent:
+            // 직접 재시도에 대한 일시 오류로 앞선 미결을 풀지 않는다.
+            record.pending = attempt.previousPending
         case .unknown: return .none
         }
-        record.pending = nil
-        if record != attempt.record {
-            try codes.put(record, for: live)
-            changed(live)
-        }
+        try codes.put(record, for: live)
+        changed(live)
         return outcome == .denied ? .edit : .none
     }
 }

@@ -207,6 +207,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         openSheets.removeAll()
 
         // Bareum — 이미 시작된 수동 요청의 결과는 페이지가 떠날 때까지 받는다.
+        let content = webView.configuration.userContentController
+        content.removeAllScriptMessageHandlers(from: .defaultClient)
+        for name in [PageBridge.stateHandler, PageBridge.clipboardHandler,
+                     PageBridge.clipboardReadHandler, PageBridge.statsHandler] {
+            content.removeScriptMessageHandler(forName: name)
+        }
         webView.uiDelegate = nil
 
         clickShield?.removeFromSuperview() // Bareum

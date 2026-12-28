@@ -58,7 +58,7 @@ enum AccessLogin {
       if (leaving || held) throw new TypeError();
       const event = submission;
       submission = null;
-      let token, id, outcome = 'unknown';
+      let token, id, outcome = 'unsent';
       if (event?.event.eventPhase && typeof options?.body === 'string') {
         try { token = JSON.parse(options.body)?.token; } catch {}
       }
@@ -69,6 +69,7 @@ enum AccessLogin {
       }
       try {
         if (leaving || held || !allowed()) throw new TypeError();
+        outcome = 'unknown';
         const response = await fetch(input instanceof Request ? input : target, {...options,...fixed});
         if (id) outcome = await classify(response.clone(), target);
         return response;
