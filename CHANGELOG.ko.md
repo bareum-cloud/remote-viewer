@@ -6,6 +6,11 @@ Bareum Remote Viewer가 원본 [kstost/cokactail-viewer](https://github.com/ksto
 날짜는 한국 시각입니다. 1.0.10까지는 원본의 버전이며, 원본의 변경 내용은
 [원본 배포 기록](https://github.com/kstost/cokactail-viewer/releases)에 있습니다.
 
+## 배포 전
+
+- TailRemote의 여섯 칸 로그인과 기존 한 칸 로그인을 지원합니다. 저장한 코드와 연결 링크의 코드는 입력칸에 표시하지 않습니다.
+- 연결을 끊을 때 진행 중인 인증 결과를 기다립니다. 저장한 코드의 결과를 확인하지 못하면 자동 전송을 보류합니다.
+
 ## 1.2.3 (build 20) – 2026-12-29
 
 - 공개 문서를 고치고 자동 검사에서 Viewer 꾸러미의 라이선스, 고지, 버전을 확인하도록 했습니다.

@@ -192,7 +192,7 @@ final class ConnectionTests: XCTestCase {
     func testConnectDisconnectConnectAgain() throws {
         connectWithCode()
         let first = try XCTUnwrap(viewer.current)
-        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), [FakeHost.code], "코드는 한 번만 넣는다")
+        XCTAssertTrue(host.requests.filter { $0.path == "/api/auth" }.map(\.token) == [FakeHost.code], "코드는 한 번만 넣는다")
 
         // Shift 와 A 를 누른 채 끊는다.
         capture.process(.flagsChanged(keyCode: 56), flags: .init(rawValue: 0x0002_0102))
@@ -275,7 +275,7 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(try String(contentsOf: viewer.store.file, encoding: .utf8).contains(FakeHost.code))
         Log.flush()
         let log = try String(contentsOf: Log.url, encoding: .utf8)
-        XCTAssertTrue(log.contains("access code entered once"), "기록을 엉뚱한 곳에서 읽고 있다")
+        XCTAssertTrue(log.contains("authentication request completed"), "기록을 엉뚱한 곳에서 읽고 있다")
         XCTAssertFalse(log.contains(FakeHost.code))
     }
 
@@ -284,11 +284,11 @@ final class ConnectionTests: XCTestCase {
         viewer.connect(text: host.origin.absoluteString + "?token=wrong")
         wait("코드 확인") { self.host.requests.contains { $0.path == "/api/auth" } }
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), ["wrong"])
+        XCTAssertTrue(host.requests.filter { $0.path == "/api/auth" }.map(\.token) == ["wrong"])
         XCTAssertEqual(viewer.current?.loginShowing, true)
         let page = try XCTUnwrap(viewer.current?.webView)
         XCTAssertEqual(js("document.querySelectorAll('#authForm #bareum-login-help').length", in: page) as? Int, 1)
-        XCTAssertEqual(js("$('authError').textContent", in: page) as? String, "Invalid access code")
+        XCTAssertEqual(js("$('authError').textContent", in: page) as? String, Strings.accessRejected)
         XCTAssertEqual(js("$('authError').hidden", in: page) as? Bool, false)
         focus()
         XCTAssertFalse(capture.armed, "로그인 양식에서는 이 Mac 이 키를 받아야 한다")
@@ -364,7 +364,9 @@ final class ConnectionTests: XCTestCase {
         wait("로그인 양식") { self.viewer.current?.loginShowing == true }
         let page = try XCTUnwrap(viewer.current?.webView)
         wait("잘못된 코드") { self.js("!$('authError').hidden", in: page) as? Bool == true }
-        XCTAssertEqual(js("$('authToken').value", in: page) as? String, "wrong")
+        // Bareum — 자동 제출이 끝나도 입력칸에 값이 남지 않는다.
+        XCTAssertTrue(js("$('authToken').value === '' && !$('authForm').inert", in: page) as? Bool == true)
+        _ = js("$('authToken').value = 'wrong'; true", in: page)
         func paste(_ text: String) -> Any? { js("""
         (() => {
           const field = $('authToken'), data = new DataTransfer();
@@ -382,7 +384,6 @@ final class ConnectionTests: XCTestCase {
                        Strings.loginHelp(serverName: "Mac")["differentAddress"])
         XCTAssertEqual(paste(host.origin.absoluteString + "T/" + FakeHost.code) as? String, "true 1 " + FakeHost.code)
         XCTAssertEqual(js("$('bareum-login-help').lastElementChild.textContent", in: page) as? String, "")
-        _ = js("$('authForm').requestSubmit(); true", in: page)
         wait("붙여넣은 코드로 원격 화면 연결") { self.viewer.current?.remoteShowing == true }
         Log.flush()
         let log = try String(contentsOf: Log.url, encoding: .utf8)
@@ -394,7 +395,7 @@ final class ConnectionTests: XCTestCase {
         let other = try FakeHost(password: true)
         defer { other.stop() }
         Log.flush()
-        let before = try String(contentsOf: Log.url, encoding: .utf8).components(separatedBy: "access code entered once").count
+        let before = try String(contentsOf: Log.url, encoding: .utf8).components(separatedBy: "authentication request completed").count
         viewer.connect(text: other.origin.absoluteString + "t/" + FakeHost.code)
         wait("암호 양식") { self.viewer.current?.loginShowing == true }
         let session = try XCTUnwrap(viewer.current)
@@ -406,18 +407,17 @@ final class ConnectionTests: XCTestCase {
         XCTAssertEqual(js("$('authToken').hasAttribute('aria-describedby')", in: session.webView) as? Bool, false)
         Log.flush()
         let log = try String(contentsOf: Log.url, encoding: .utf8)
-        XCTAssertEqual(log.components(separatedBy: "access code entered once").count, before, "넣지 않은 코드를 넣었다고 기록했다")
+        XCTAssertEqual(log.components(separatedBy: "authentication request completed").count, before, "넣지 않은 코드를 넣었다고 기록했다")
         XCTAssertFalse(log.contains(FakeHost.code))
     }
 
     func testLocalNetworkRequestRunsOnceAndDoesNotGateConnection() {
         var requests = 0
         viewer = makeViewer(requestLocalNetwork: { requests += 1 })
-        viewer.window.alphaValue = 0 // 창을 여는 길을 시험해도 화면에는 보이지 않게 한다.
-        defer { viewer.window.orderOut(nil) }
+        // Bareum — 창 표시를 생략하고 권한 요청 횟수만 검사한다.
         XCTAssertEqual(requests, 0)
-        viewer.showWindow()
-        viewer.showWindow()
+        viewer.showWindow(orderFront: false)
+        viewer.showWindow(orderFront: false)
         XCTAssertEqual(requests, 1)
         viewer.connect(text: host.origin.absoluteString)
         wait("확인 결과 없이도 로그인 양식") { self.viewer.current?.loginShowing == true }
@@ -655,7 +655,7 @@ final class ConnectionTests: XCTestCase {
         try failBeforeLogin()
         try retryFromList()
         wait("재시도에서 로그인") { self.viewer.current?.remoteShowing == true }
-        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.map(\.body), [FakeHost.code])
+        XCTAssertTrue(host.requests.filter { $0.path == "/api/auth" }.map(\.token) == [FakeHost.code])
         XCTAssertNil(viewer.current?.code)
     }
 
@@ -736,7 +736,7 @@ extension ConnectionTests {
         try viewer.codes.put(AccessCode("limited"), for: server)
         viewer.connect(server: server)
         let page = try XCTUnwrap(viewer.current?.webView)
-        wait("요청 제한") { self.js("$('authError').textContent", in: page) as? String == "Too many attempts" }
+        wait("요청 제한") { self.js("$('authError').textContent", in: page) as? String == Strings.accessRetry }
         XCTAssertTrue(try viewer.codes.get(server)?.rejected == false)
         XCTAssertNil(viewer.window.attachedSheet)
     }
@@ -992,8 +992,8 @@ extension ConnectionTests {
         try viewer.codes.put(AccessCode(FakeHost.code), for: server)
         viewer.connect(server: server)
         let page = try XCTUnwrap(viewer.current?.webView)
-        wait("리디렉트 차단") { self.js("document.getElementById('authError')?.textContent", in: page) as? String == "Disconnected" }
-        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" && $0.body == FakeHost.code }.count, 1)
+        wait("리디렉트 차단") { self.js("document.getElementById('authError')?.textContent", in: page) as? String == Strings.accessPending }
+        XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" && $0.token == FakeHost.code }.count, 1)
         XCTAssertTrue(destination.requests.isEmpty)
     }
 

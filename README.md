@@ -67,7 +67,7 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
    with [HTTPS certificates enabled](https://tailscale.com/docs/how-to/set-up-https-certificates) for that network.
    CokacRemote uses Tailscale addresses only.
 2. **Paste that address** in the field at the top of Bareum Remote Viewer and press **Connect**. If the address
-   contains an access code (`/t/CODE` or `?token=`), the app enters the code for you. To keep the server in the list, use
+   contains an access code (`/t/CODE` or `?token=`), the app submits the code for you. To keep the server in the list, use
    **Add Server…** instead, then double-click the entry. Paste a code or link into **Access Key** in Add Server or Edit Server
    to save the code separately. Check the source shown below the field, since links from other addresses are accepted.
    Use Show to inspect the key, or Remove followed by Save to delete it.
@@ -81,13 +81,16 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-The viewer fills the Bareum Remote or TailRemote form once for a matching server ID, scheme, host and port. A new link in the
-top field takes priority. If the host rejects a saved code, the editor opens and automatic entry stops.
+The viewer supports both single-field and six-field sign-in. When the server ID, scheme, host and port match,
+it submits the saved code once without displaying it. A link in the top field takes priority.
+If the host rejects a saved code, the editor opens. If sign-in was rejected or the result is unknown,
+the viewer pauses automatic use of that code, including links with the same code. Sign in manually with
+that code or replace the saved key to resume automatic sign-in.
 Signing in manually with a different code on a listed server offers to save it.
 
 Older TailRemote addresses use a 32-character code. If the address contains `?token=`, enter the full code after it.
 
-You can also paste the whole LAN / VPN address into the sign-in field of Bareum Remote or TailRemote. The app fills in
+You can also paste the whole LAN / VPN address into the sign-in field of Bareum Remote or TailRemote. The app submits
 the code when it can read a single code and the pasted address matches the scheme, host and port of the current connection.
 Otherwise it leaves the field unchanged and shows a message.
 
@@ -183,7 +186,7 @@ while the app is in the background.
 | `~/Downloads` | Files you receive from the host |
 
 - The app itself sends nothing to us or to anyone else. It has no telemetry and no update check.
-- Saved access keys and rejection flags live in this Mac’s file-based login keychain. The self-signed build lacks an
+- Saved access keys, rejection flags and pending request IDs live in this Mac’s file-based login keychain. The self-signed build lacks an
   app access group for the data protection keychain. The file keychain trusts only the creating app by default
   and must be unlocked. Codes are kept out of the server list, its backups and the app log.
 - Even if you decline to save a key, the host's sign-in cookie stays on this Mac. TailRemote’s `tr_direct` cookie contains

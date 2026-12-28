@@ -29,14 +29,15 @@ extension ViewerController {
         var undo: [(Server, AccessCode?)] = []
         func update(_ server: Server, _ value: AccessCode?) throws {
             let before = try codes.get(server)
-            try codes.put(value, for: server)
+            try writeAccess(value, for: server)
             undo.append((server, before))
         }
         var keyMayRemain = false
         if next == nil, let old {
             // 목록 쓰기가 실패하면 키도 그대로 둔다. 삭제에는 키를 읽을 필요가 없다.
             try store.remove(id: old.id)
-            do { try codes.put(nil, for: old) }
+            access.changed(old) // Bareum — 키 삭제에 실패해도 등록은 끝났다.
+            do { try writeAccess(nil, for: old) }
             catch { keyMayRemain = true }
         } else if let next {
             do {
@@ -44,7 +45,7 @@ extension ViewerController {
                 if case let .replace(value) = change { try update(next, AccessCode(value)) }
                 try store.save(next)
             } catch {
-                for (server, before) in undo.reversed() { try codes.put(before, for: server) }
+                for (server, before) in undo.reversed() { try writeAccess(before, for: server) }
                 throw error
             }
         }

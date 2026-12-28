@@ -53,7 +53,8 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
         original = saved?.code
         hidden.stringValue = original ?? ""
         hint.textColor = saved?.rejected == true ? .systemRed : .secondaryLabelColor
-        hint.stringValue = saved?.rejected == true ? Strings.accessRejected : ""
+        hint.stringValue = saved?.rejected == true ? Strings.accessRejected :
+            (saved?.pending != nil ? Strings.accessPending : "") // Bareum
     }
 
     @objc func toggle() {

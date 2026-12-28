@@ -224,7 +224,11 @@ extension Strings {
     static let accessKey = text("액세스 키", "Access Key")
     static let revealAccess = text("보기", "Show")
     static let hideAccess = text("가리기", "Hide")
-    static let accessRejected = text("접속 코드가 바뀌었습니다.", "The access code has changed.")
+    // Bareum — 준비 실패와 오입력을 구분하지 않는 호스트도 있다.
+    static let accessRejected = text("인증되지 않았습니다. 접속 코드를 확인해 주세요.", "Sign-in failed. Check the access code.")
+    static let accessPending = text("결과를 확인하지 못했습니다. 직접 입력해 주세요.", "Sign-in unconfirmed. Enter the code manually.")
+    static let accessRetry = text("잠시 후 다시 시도해 주세요.", "Please try again later.")
+    static let accessExpired = text("직접 접속 시간이 만료됐습니다.", "Direct access has expired.")
     static let invalidAccess = text("액세스 키 또는 접속 코드가 든 링크를 넣어 주세요.", "Enter an access key or a link containing a code.")
     static let confirmAccessRemoval = text("기존 액세스 키와 로그인 쿠키를 지울까요?", "Remove the previous access key and sign-in cookie?")
     static let logoutUnconfirmed = text("이 컴퓨터의 로그인은 지웠습니다. 원격 쪽 연결은 스스로 끊길 때까지 남을 수 있습니다",

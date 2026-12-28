@@ -32,7 +32,15 @@ final class ViewerHelpSnapshotTests: XCTestCase {
               matchMedia('(prefers-color-scheme: dark)').matches === dark;
             """, ["dark": name == "dark"]) as? Bool, true)
             _ = try page.script(LoginHelp.script, ["copy": Strings.loginHelp(serverName: "작업실 Mac")])
-            XCTAssertEqual(try page.script("return !!document.getElementById('bareum-login-help');") as? Bool, true)
+            // Bareum — 두 양식 모두 기존 설명을 보존하며 안내를 한 번만 붙인다.
+            _ = try page.script(LoginHelp.script, ["copy": Strings.loginHelp(serverName: "작업실 Mac")])
+            XCTAssertEqual(try page.script("""
+            const fields = [...document.querySelectorAll('#authForm input')];
+            return document.querySelectorAll('#bareum-login-help').length === 1 &&
+              [1,6].includes(fields.length) && fields.every(f =>
+                f.getAttribute('aria-describedby') ===
+                  (fields.length === 6 ? 'connectionTitle authError ' : '') + 'bareum-login-help');
+            """) as? Bool, true)
             try page.snapshot(to: destination.appendingPathComponent("login-\(name).png"))
         }
     }

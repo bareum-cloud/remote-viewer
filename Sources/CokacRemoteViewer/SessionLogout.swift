@@ -7,8 +7,8 @@ enum LogoutResult {
 /// 페이지가 만든 세션 번호만 받아 둔다. 주소와 쿠키는 앱에서 연결별로 정한다.
 final class SessionLogout: NSObject, URLSessionTaskDelegate {
     static let observe = #"""
-    (() => {
-      const fetch = window.fetch, ids = new Set(), pending = new Set();
+      // Bareum — 인증과 세션 정리를 같은 fetch에서 추적한다.
+      const fetch = window.fetch.bind(window), ids = new Set(), pending = new Set();
       let leaving = false, uncertain = false, opened = false;
       function track(work) {
         pending.add(work);
@@ -16,14 +16,20 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
       }
       window.fetch = function(url, options) {
         const offer = url === '/api/offer' && options?.method === 'POST';
-        const auth = url === '/api/auth' && options?.method === 'POST';
+        let target;
+        try { target = authTarget(url, options); } catch { return Promise.reject(new TypeError()); }
+        if (target) {
+          const work = authenticate(target, url, options);
+          track(work.then(() => {}, () => {}));
+          return work;
+        }
         const retiring = options?.method === 'DELETE' && typeof url === 'string' &&
                          /^\/api\/sessions\/[a-zA-Z0-9_-]+$/.test(url);
         const id = retiring && url.split('/').pop();
         // 앱이 맡은 번호에 한해서만 pagehide 의 중복 요청을 생략한다.
-        if (leaving && (offer || auth || (retiring && ids.has(id))))
+        if (leaving && (offer || (retiring && ids.has(id))))
           return Promise.reject(new DOMException('Leaving', 'AbortError'));
-        const response = fetch.apply(this, arguments);
+        const response = fetch(url, options);
         if (offer) track(response.then(async r => {
           if (!r.ok) return;
           if (r.redirected || r.url !== location.origin + '/api/offer') { uncertain = true; return; }
@@ -34,16 +40,16 @@ final class SessionLogout: NSObject, URLSessionTaskDelegate {
             window.webkit?.messageHandlers?.trvState?.postMessage({sessionOpened: true});
           } else uncertain = true;
         }).catch(() => { uncertain = true; }));
-        if (auth) track(response.then(() => {}, () => {}));
         if (retiring) response.then(r => { if (r.ok && !r.redirected) ids.delete(id); }, () => {});
         return response;
       };
       window.bareumLeave = async () => {
         leaving = true;
+        release();
+        clearTimeout(retry);
         await Promise.all([...pending]);
         return {ids: [...ids], uncertain, opened};
       };
-    })();
     """#
 
     // 리디렉트에는 쿠키도 삭제 요청도 넘기지 않는다.

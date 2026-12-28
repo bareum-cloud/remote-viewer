@@ -10,6 +10,9 @@ final class FakeHost {
         let body: String
         let cookie: String
         let origin: String
+        var token: String? { // Bareum
+            (try? JSONDecoder().decode([String:String].self, from: Data(body.utf8)))?["token"]
+        }
     }
 
     static let code = "Ab4c90"
@@ -28,6 +31,13 @@ final class FakeHost {
     private let platform: String
     private let password: Bool
     private let probeStatus: String?
+    // Bareum — 실제 웹 모듈과 지연 응답도 같은 루프백에서 시험한다.
+    var web: URL?
+    var locked = false
+    var authDelay: TimeInterval = 0
+    var offerDelay: TimeInterval = 0
+    var redirectStatus = 307
+    var extraScript = ""
 
     var requests: [Request] { lock.withLock { log } }
     var origin: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)/")! }
@@ -85,7 +95,8 @@ final class FakeHost {
                     default: break
                     }
                 }
-                let wait = request.path == "/" ? delay : 0
+                let wait = request.path == "/" ? delay : request.path == "/api/auth" ? self.authDelay :
+                    request.path == "/api/offer" ? self.offerDelay : 0
                 self.queue.asyncAfter(deadline: .now() + wait) {
                     connection.send(content: self.answer(request), completion: .contentProcessed { _ in connection.cancel() })
                 }
@@ -112,7 +123,19 @@ final class FakeHost {
 
     private func answer(_ request: Request) -> Data {
         var status = "200 OK", type = "application/json", extra = "", body = "{}"
+        if let web, request.method == "GET", !request.path.hasPrefix("/api/") {
+            let path = request.path == "/" ? "index.html" : String(request.path.dropFirst()).components(separatedBy: "?")[0]
+            let file = web.appendingPathComponent(path).standardizedFileURL
+            guard file.path.hasPrefix(web.standardizedFileURL.path + "/"), let data = try? Data(contentsOf: file)
+            else { return Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".utf8) }
+            type = ["js":"text/javascript", "html":"text/html", "css":"text/css", "svg":"image/svg+xml",
+                    "png":"image/png"][file.pathExtension] ?? "application/json"
+            let bytes = file.pathExtension == "html" ? data + Data(extraScript.utf8) : data
+            return Data("HTTP/1.1 200 OK\r\nContent-Type: \(type)\r\nContent-Length: \(bytes.count)\r\nConnection: close\r\n\r\n".utf8) + bytes
+        }
         switch (request.method, request.path) {
+        case ("OPTIONS", _):
+            extra = "Access-Control-Allow-Origin: \(request.origin)\r\nAccess-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: content-type\r\nAccess-Control-Allow-Credentials: true\r\n"
         case ("GET", "/"):
             type = "text/html; charset=utf-8"
             body = Self.page(deletesOnExit: deletesOnExit)
@@ -155,17 +178,28 @@ final class FakeHost {
             sessions += 1
             let authenticated = request.cookie.contains("fake=yes")
             body = "{\"ok\":\(authenticated),\"platform\":\"\(platform)\",\"id\":\"s\(sessions)\"}"
+            if web != nil {
+                if authenticated {
+                    body = """
+                    {"platform":"macos","name":"Test","codecs":["H264"],"screenRecording":true,"sessionLocked":\(locked),"canUnlock":true,
+                     "displays":[{"id":"1","name":"Test","primary":true,"width":800,"height":600,"pixelWidth":800,"pixelHeight":600}]}
+                    """
+                } else {
+                    status = "401 Unauthorized"
+                    body = #"{"error":"Authentication required.","authRequired":true}"#
+                }
+            }
         case ("POST", "/api/offer"):
             body = "{\"sessionID\":\"s\(sessions)\"}"
         case ("POST", "/api/auth"):
             if let authRedirect {
-                status = "307 Temporary Redirect"
+                status = "\(redirectStatus) Temporary Redirect"
                 extra = "Location: \(authRedirect.absoluteString)\r\n"
-            } else if request.body == Self.code {
+            } else if request.token == Self.code || request.token == Self.code.uppercased() {
                 extra = "Set-Cookie: fake=yes; Path=/; Max-Age=31536000; HttpOnly\r\n"
             } else {
-                status = request.body == "limited" ? "429 Too Many Requests" : "401 Unauthorized"
-                body = request.body == "limited" ? "Too many attempts" : "Invalid access code"
+                status = request.token == "limited" ? "429 Too Many Requests" : "401 Unauthorized"
+                body = request.token == "limited" ? "Too many attempts" : #"{"error":"Incorrect passcode."}"#
             }
         default:
             break
@@ -180,8 +214,9 @@ final class FakeHost {
     <!doctype html><title>Fake</title>
     <main id="viewer"><div id="stage" tabindex="0"><video id="screen"></video></div></main>
     <div id="connection"><div class="connectionCard"><form id="authForm" hidden>
-      \(codeField)<button>Connect</button><p id="authError" hidden></p>
+      \(codeField)<button id="authSubmit" type="submit">Connect</button><p id="authError" hidden></p>
     </form></div></div>
+    <button id="reconnect" hidden></button>
     <script>
     window.keys = [];
     var session = null, $ = function (id) { return document.getElementById(id); };
@@ -221,11 +256,12 @@ final class FakeHost {
         });
       });
     }
+    $('reconnect').onclick = load;
     $('authForm').onsubmit = function (e) {
       e.preventDefault();
       const error = $('authError');
       error.hidden = true;
-      fetch('/api/auth', { method: 'POST', body: $('authToken').value }).then(async function (r) {
+      fetch('/api/auth', { method: 'POST', body: JSON.stringify({token:$('authToken').value.trim()}) }).then(async function (r) {
         if (r.ok) {
           $('authToken').value = '';
           load();

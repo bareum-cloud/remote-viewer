@@ -28,12 +28,18 @@ Run all of these before you send a change:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
-node --test Tests/StreamMonitor.test.mjs Tests/ViewerHelp.test.mjs Tests/BuildSwap.test.mjs
+node --test Tests/*.test.mjs
 ./build.sh
 ```
 
 The tests do not start the app. They talk to a fake host on the loopback address, and they leave your shortcuts,
 clipboard and secure input alone.
+
+For the original sign-in pages, set `VIEWER_WEB_ROOT` to a folder with three complete web trees.
+Use TailRemote v2.4.0 in `old/web`, TailRemote v2.5.1 in `new/web`, and Bareum Remote 1.2.2 in
+`bareum/web`. These tests load the host modules in an offscreen WKWebView. The loopback server
+simulates host responses, and the tests simulate video and input after the offer. Without
+`VIEWER_WEB_ROOT`, tests requiring those pages are skipped.
 
 To see the screens as images without opening a window:
 

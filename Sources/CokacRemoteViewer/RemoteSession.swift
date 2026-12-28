@@ -9,6 +9,7 @@ struct ConnectionTarget {
     var name: String
     var languageKey: LanguageKey
     var keepCodeForRetry = true
+    let accessFlow = AccessFlow() // Bareum
     var requiresScreenClick = false // Bareum
 
     init(server: Server) throws {
@@ -40,7 +41,13 @@ struct ConnectionTarget {
 /// 늦게 보낸 것이 새 연결이나 서버 목록에 닿을 길이 없다. 창과 공유하는 상태는 두지 않는다.
 final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let serverID: UUID? // Bareum
-    private var attemptedLogin = false // Bareum
+    let accessFlow: AccessFlow // Bareum
+    let automaticLogin = DispatchGroup()
+    var loginState: [String:Any]?
+    var loginDocument: String? { loginState?["doc"] as? String }
+    var loginSerial: Int?
+    var manualLogins: [UUID:AccessAttempt] = [:]
+    var acceptingResults = true
     let id: Int
     let origin: URL
     let webView: WKWebView
@@ -57,10 +64,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var loginShowing = false
     /// 첫 화면이 왔다. 그 전에는 빈 웹 화면 대신 「연결하는 중」을 보인다.
     private(set) var pageArrived = false
-    /// 로그인 양식에 한 번 대신 넣을 코드. 넣었거나, 양식이 필요 없었거나, 떠나면 지운다.
-    private(set) var code: String?
+    /// 자동 요청에 한 번 쓸 링크 값이다.
+    var code: String?
 
-    private weak var owner: ViewerController?
+    weak var owner: ViewerController?
     private let capture: KeyCapture
     private let keepCodeForRetry: Bool
     private var openSheets: [NSWindow] = []
@@ -76,6 +83,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         input = target.requiresScreenClick ? .waiting : .enabled
         clickShield = target.requiresScreenClick ? BareumClickShield(frame: frame) : nil // Bareum
         serverID = target.serverID // Bareum
+        accessFlow = target.accessFlow // Bareum
         self.id = id
         origin = target.origin
         code = target.code
@@ -101,14 +109,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         content.addUserScript(WKUserScript(source: PageBridge.externalLinkScript, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: true, in: .defaultClient)) // Bareum
         content.add(bridge, contentWorld: .defaultClient, name: PageBridge.externalLinkHandler) // Bareum
-        AccessLogin.install(content, bridge: bridge) // Bareum
+        AccessLogin.install(content, bridge: bridge, origin: origin) // Bareum
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
         content.add(bridge, name: PageBridge.statsHandler)
         content.add(bridge, contentWorld: .defaultClient, name: LoginHelp.editHandler) // Bareum
         content.addScriptMessageHandler(bridge, contentWorld: .page, name: PageBridge.clipboardReadHandler)
-        content.addUserScript(WKUserScript(source: SessionLogout.observe,
-                                           injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: StreamMonitor.script,
                                            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         content.addUserScript(WKUserScript(source: PageBridge.clipboardScript,
@@ -200,9 +206,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         for sheet in openSheets { sheet.sheetParent?.endSheet(sheet, returnCode: .cancel) }
         openSheets.removeAll()
 
-        let content = webView.configuration.userContentController
-        content.removeAllScriptMessageHandlers()
-        content.removeAllUserScripts()
+        // Bareum — 이미 시작된 수동 요청의 결과는 페이지가 떠날 때까지 받는다.
         webView.uiDelegate = nil
 
         clickShield?.removeFromSuperview() // Bareum
@@ -214,29 +218,46 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         """
         webView.callAsyncJavaScript(prepare, arguments: ["expected": origin.absoluteString], in: nil, in: .page) { [weak self] result in
             guard let self, self.leaveCompletion != nil else { return }
-            guard case let .success(value) = result, let state = value as? [String: Any],
-                  let ids = state["ids"] as? [String],
-                  ids.allSatisfy({ $0.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil }) else {
-                return self.depart(self.pageArrived || hadPicture ? .unknown : nil)
-            }
-            let known = state["uncertain"] as? Bool == false
-            guard !ids.isEmpty else {
-                // 로그인 화면만 열었다면 앞 세션의 결과를 유지한다.
-                if !known { return self.depart(.unknown) }
-                if state["opened"] as? Bool == true { return self.depart(.closed) }
-                return self.depart(hadPicture ? .unknown : nil)
-            }
-            self.webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
-                guard let self, self.leaveCompletion != nil else { return }
-                self.logoutClient = SessionLogout.send(ids: ids, origin: self.origin, cookies: cookies) { [weak self] result in
-                    self?.depart(known ? result : .unknown)
-                }
+            self.stopLoginMessages()
+            self.automaticLogin.notify(queue: .main) { [weak self] in
+                self?.finishRequests(result, hadPicture: hadPicture)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + limit) { [weak self] in
             guard let self, self.leaveCompletion != nil else { return }
             Log.write("connection \(self.id): page did not leave in time, dropping it")
+            self.stopLoginMessages()
             self.finishLeaving(timedOut: true)
+        }
+    }
+
+    private func stopLoginMessages() { // Bareum
+        acceptingResults = false
+        manualLogins.removeAll()
+        let content = webView.configuration.userContentController
+        content.removeAllScriptMessageHandlers()
+        content.removeAllUserScripts()
+    }
+
+    private func finishRequests(_ result: Result<Any, Error>, hadPicture: Bool) {
+        guard leaveCompletion != nil else { return }
+        guard case let .success(value) = result, let state = value as? [String: Any],
+              let ids = state["ids"] as? [String],
+              ids.allSatisfy({ $0.range(of: #"^[a-zA-Z0-9_-]{1,128}$"#, options: .regularExpression) != nil }) else {
+            return self.depart(self.pageArrived || hadPicture ? .unknown : nil)
+        }
+        let known = state["uncertain"] as? Bool == false
+        guard !ids.isEmpty else {
+            // 로그인 화면만 열었다면 앞 세션의 결과를 유지한다.
+            if !known { return self.depart(.unknown) }
+            if state["opened"] as? Bool == true { return self.depart(.closed) }
+            return self.depart(hadPicture ? .unknown : nil)
+        }
+        self.webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+            guard let self, self.leaveCompletion != nil else { return }
+            self.logoutClient = SessionLogout.send(ids: ids, origin: self.origin, cookies: cookies) { [weak self] result in
+                self?.depart(known ? result : .unknown)
+            }
         }
     }
 
@@ -278,6 +299,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                 owner?.sessionOpened(self)
                 return
             }
+            if let access = body["access"] as? [String:Any] { loginState = access }
             let wasLogin = loginShowing
             let generation = body["generation"] as? Int ?? 0
             let showing = body["remote"] as? Bool == true
@@ -293,12 +315,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             owner?.sessionChanged(self)
             if loginShowing {
                 refreshLoginHelp()
-                focusLoginField()
-                submitCodeOnce()
+                if !wasLogin { focusLoginField() }
+                if loginState?["password"] as? Bool == true { code = nil }
+                prepareLogin() // Bareum
             } else if wasLogin {
                 leaveLoginField()
             }
-        case AccessLogin.handler: owner?.loginResult(self, body: body) // Bareum
         case LoginHelp.editHandler: // Bareum
             if loginShowing { owner?.editLoginServer(self) } // Bareum
         case PageBridge.externalLinkHandler: // Bareum
@@ -318,23 +340,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func refreshLoginHelp() {
         guard isCurrent, loginShowing, let serverName = owner?.currentName else { return }
-        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName),
-                                                                    "remotePort": HostDefaults.defaultPort,
-                                                                    "lanPorts": HostDefaults.lanPorts],
+        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName)],
                                     in: nil, in: .defaultClient, completionHandler: nil)
-    }
-
-    private func submitCodeOnce() {
-        guard !attemptedLogin else { return } // Bareum
-        attemptedLogin = true // Bareum
-        let link = code // Bareum
-        self.code = nil
-        guard let code = owner?.loginCode(self, link: link) else { return } // Bareum
-        webView.callAsyncJavaScript(PageBridge.submitCodeScript, arguments: ["code": code, "expected": origin.absoluteString],
-                                    in: nil, in: .defaultClient) { result in
-            // 값도 오류 글도 남기지 않는다.
-            if case .success(let entered) = result, entered as? Bool == true { Log.write("access code entered once") } else { Log.write("access code not entered") }
-        }
     }
 
     /// The password form is the one place the page needs real keyboard focus (on the
@@ -463,6 +470,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         Log.write("connection \(id): navigation started: \(origin.host ?? "?")")
         releaseKeys(capture.stopRemoteInput())
         capsHost.reset(capture) // Bareum
+        loginState = nil // Bareum
+        loginSerial = nil
         inputGeneration = 0
         connectionShowing = false // Bareum
         loginShowing = false
@@ -491,7 +500,11 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        guard isCurrent else { return finishLeaving() }
+        guard isCurrent else {
+            stopLoginMessages() // Bareum
+            return finishLeaving()
+        }
+        loginState = nil
         pageArrived = false // Bareum
         remoteShowing = false
         loginShowing = false

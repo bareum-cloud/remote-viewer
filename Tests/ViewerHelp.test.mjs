@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../Sources/CokacRemoteViewer/LoginHelp.swift', import.meta.url), 'utf8');
-const script = () => source.split('#"""')[1].split('"""#')[0];
+import { fixture, script } from './AccessFixture.mjs';
 const examples = JSON.parse(readFileSync(new URL('./ViewerHelpAddresses.json', import.meta.url), 'utf8'));
 
 // 두 호스트의 공개 소스에 있는 입력칸 속성. 양식과 입력칸의 id 는 둘이 같다.
@@ -15,34 +14,30 @@ const passwordField = {autocomplete: 'off', placeholder: '비밀번호'};
 
 function login(attributes, origin = 'http://192.0.2.7:7444/') {
   const values = {...attributes};
-  const field = Object.assign(new EventTarget(), {
-    value: 'previous',
+  const {window,fields,form,document,context,ids} = fixture({origin, password:!values['data-i18n-placeholder']});
+  const field = Object.assign(fields[0], {
+    value:'previous',
     getAttribute: name => values[name] ?? null,
     setAttribute: (name, value) => { values[name] = value; }
   });
-  const form = {
-    contains: node => node === field,
-    querySelector: () => form.help,
-    prepend: el => { form.help = el; }
-  };
+  form.querySelector = () => form.help;
+  form.prepend = el => { form.help = ids[el.id] = el; };
+  form.requestSubmit = () => form.dispatchEvent(new Event('submit'));
   let editsRequested = 0;
-  const document = {
-    getElementById: id => ({authForm: form, authToken: field})[id],
-    createElement: () => {
-      const children = [];
-      return {
-        style: {}, children, textContent: '',
-        setAttribute() {},
-        addEventListener(name, cb) { this[name] = cb; },
-        append: child => children.push(child),
-        get firstElementChild() { return children[0]; },
-        get lastElementChild() { return children.at(-1); }
-      };
-    }
+  document.createElement = () => {
+    const children = [];
+    return {
+      style: {}, children, textContent: '',
+      setAttribute() {},
+      addEventListener(name, cb) { this[name] = cb; },
+      append: child => children.push(child),
+      get firstElementChild() { return children[0]; },
+      get lastElementChild() { return children.at(-1); }
+    };
   };
-  const run = vm.runInNewContext(`copy => { ${script()} }`,
-    {document, Event, URL, remotePort: 7443, lanPorts: [7444, 7454], location: new URL(origin),
-     window: {webkit: {messageHandlers: {trvEditServer: {postMessage: () => editsRequested++}}}}});
+  window.webkit.messageHandlers.trvEditServer = {postMessage: () => editsRequested++};
+  Object.assign(context,{differentAddress,noCode});
+  const run = vm.runInContext('copy => {' + script('AccessCodeForm','shared') + script('LoginHelp','help') + '}',context);
   const install = name => run({title: `「${name}」의 접속 코드를 넣어 주세요`, detail: '서버 수정 안내',
                                edit: '서버 수정', differentAddress, noCode});
   let edits = 0;
@@ -52,7 +47,8 @@ function login(attributes, origin = 'http://192.0.2.7:7444/') {
     edits = 0;
     const event = new Event('paste', {cancelable: true});
     event.clipboardData = {getData: () => text};
-    field.dispatchEvent(event);
+    Object.defineProperty(event, 'target', {value:field});
+    window.dispatchEvent(event);
     return {prevented: event.defaultPrevented, value: field.value, edits, message: form.help?.lastElementChild.textContent};
   }
   return {install, paste, form, values, editsRequested: () => editsRequested};
@@ -87,15 +83,16 @@ test('a password field or an unknown field gets no hint and keeps every paste as
   }
 });
 
-test('an address of the connected server gives its code, read the same way as the address field', () => {
+test('the web form requires one code even when the address bar gives the path priority', () => {
   for (const [text, code, origin] of examples) {
     const page = login(codeField, origin ?? undefined);
     page.install('서버');
     const result = page.paste(text);
-    assert.equal(result.value, code ?? 'previous', text);
-    assert.equal(result.edits, code ? 1 : 0, text);
+    const webCode = /\/t\/[^?]+\?token=/i.test(text) ? null : code;
+    assert.ok(result.value === (webCode ?? 'previous'));
+    assert.equal(result.edits, webCode ? 1 : 0);
     assert.equal(result.prevented, true);
-    assert.equal(result.message, code ? '' : origin ? noCode : differentAddress);
+    assert.equal(result.message, webCode ? '' : origin ? noCode : differentAddress);
   }
 });
 
@@ -118,6 +115,7 @@ test('addresses without a single usable code leave the field untouched', () => {
   for (const text of [
     '192.0.2.7:7444', address + '/t/invalid-code', address + '/?token=invalid+code',
     address + '/?token=first&token=second',
+    address + path + path, address + path + '?token=second',
     address + path + '\n' + 'http://other.example:7444' + path,
     address + path + ' ' + address + path,
     'viewer.example other.example',

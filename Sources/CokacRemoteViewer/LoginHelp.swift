@@ -1,16 +1,11 @@
+// Bareum — 안내와 편집 단추는 격리된 환경에 둔다. 붙여넣기는 호스트 처리기보다 먼저 검사한다.
 enum LoginHelp {
     static let editHandler = "trvEditServer"
-
-    /// 로그인 상태 보고와 별도로 실행한다. 이름은 WebKit 인자로 받아 화면에 글자로만 넣는다.
-    ///
-    /// TailRemote(접속 코드)와 CokacRemote(암호)는 양식과 입력칸의 id 가 같다. 칸 이름을 접속 코드로 고정해 두는
-    /// `data-i18n-placeholder` 는 TailRemote 에만 있다. 이 표시가 없으면 암호 칸으로 보고 건드리지 않는다.
-    static let script = #"""
-    const form = document.getElementById('authForm');
-    const field = document.getElementById('authToken');
-    if (!form || !form.contains(field)) return;
-    if (field.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return;
-
+    static var script: String { AccessCodeForm.shared + "\n" + help }
+    static let help = #"""
+    const box = accessForm();
+    if (!box) return;
+    const {form, fields} = box;
     let help = form.querySelector('#bareum-login-help');
     if (!help) {
       help = document.createElement('div');
@@ -36,69 +31,84 @@ enum LoginHelp {
       notice.setAttribute('role', 'alert');
       help.append(notice);
       form.prepend(help);
-      const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
-      field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
-
-      // 앱에서 주소 입력과 같은 포트 설정을 받는다.
-      function readAddress(text) {
-        try {
-          const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
-          const url = new URL(hasScheme ? text : 'https://' + text);
-          if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return null;
-          if (hasScheme) return url;
-
-          // URL 이 생략하는 명시적 기본 포트(443, 80)도 찾아야 한다.
-          const port = url.port || new URL('http://' + text).port || String(remotePort);
-          if (lanPorts.includes(Number(port))) url.protocol = 'http:';
-          url.port = port;
-          return url;
-        } catch { return null; }
-      }
-      function codeIn(url) {
-        let code;
-        try {
-          const path = decodeURIComponent(url.pathname);
-          if (/^\/t\//i.test(path)) code = path.slice(3).split('/').find(Boolean);
-        } catch { return; }
-        if (!code) {
-          const tokens = [...url.searchParams].filter(([key]) => key.toLowerCase() === 'token');
-          if (tokens.length === 1) code = tokens[0][1];
-        }
-        code = code?.trim();
-        return /^[a-z0-9]+$/i.test(code ?? '') ? code : undefined;
-      }
-      function looksLikeAddress(text) {
-        return /[/?#\\]|::|:\d|^\[|^[^\s.]+\.[^\s]+$/.test(text) ||
-          text.toLowerCase() === location.hostname;
-      }
-      field.addEventListener('input', () => { notice.textContent = ''; });
-      field.addEventListener('paste', event => {
-        const text = event.clipboardData?.getData('text/plain').trim() ?? '';
-        notice.textContent = '';
-        let code = /^[a-z0-9]{6}(?:[a-z0-9]{26})?$/i.test(text) ? text : undefined;
-        const addressCount = text.split(/\s+/).filter(looksLikeAddress).length;
-        if (!code && addressCount > 0) {
-          event.preventDefault();
-          // URL 은 탭과 줄바꿈을 없애므로 주소를 읽기 전에 여러 주소가 섞였는지 본다.
-          const multiple = addressCount > 1 ||
-            (text.match(/:\/\//g) || []).length > 1;
-          const url = !multiple && !/[\s\\]/.test(text) ? readAddress(text) : null;
-          if (!multiple && (!url || url.origin !== location.origin)) {
-            notice.textContent = copy.differentAddress;
-            return;
-          }
-          code = url ? codeIn(url) : undefined;
-          if (!code) {
-            notice.textContent = copy.noCode;
-            return;
-          }
-        }
-        if (!code) return;
-        event.preventDefault();
-        field.value = code;
-        field.dispatchEvent(new Event('input', { bubbles: true }));
-      });
     }
     help.firstElementChild.textContent = copy.title;
+    for (const field of fields) {
+      const describedBy = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+      field.setAttribute('aria-describedby', [...new Set([...describedBy, help.id])].join(' '));
+    }
+    """#
+
+    static let paste = #"""
+    function readAddress(text) {
+      try {
+        const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text);
+        const url = new URL(hasScheme ? text : 'https://' + text);
+        if (!['http:', 'https:'].includes(url.protocol) || url.port === '0') return null;
+        if (hasScheme) return url;
+
+        // URL 이 생략하는 명시적 기본 포트(443, 80)도 찾아야 한다.
+        const port = url.port || new URL('http://' + text).port || String(remotePort);
+        if (lanPorts.includes(Number(port))) url.protocol = 'http:';
+        url.port = port;
+        return url;
+      } catch { return null; }
+    }
+    function codeIn(url) {
+      try {
+        const path = decodeURIComponent(url.pathname);
+        const tokens = [...url.searchParams].filter(([key]) => key.toLowerCase() === 'token');
+        if (/\/t\//i.test(path)) {
+          if (!tokens.length) return /^\/t\/([a-z0-9]+)\/?$/i.exec(path)?.[1];
+        } else if (tokens.length === 1 && /^[a-z0-9]+$/i.test(tokens[0][1])) return tokens[0][1];
+      } catch {}
+    }
+    function notice(text) {
+      const node = unique('bareum-login-help')?.lastElementChild;
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+    function pasteCode(event, box) {
+      const text = event.clipboardData?.getData('text/plain').trim() ?? '';
+      const {form,fields,kind} = box;
+      const address = /[/?#\\]|::|:\d|^\[|\S\.\S/.test(text) || text.toLowerCase() === location.hostname;
+      const six = kind === 'six';
+      const legacy = /^[a-f0-9]{7,}$/i;
+      notice('');
+      if (!address && six && allowed() && !leaving) {
+        // 짧은 부분 입력은 현재 칸부터, 완전한 입력은 첫 칸부터 호스트가 처리한다.
+        const compact = text.replace(/[\s-]/g,'');
+        if (legacy.test(text) || (compact.length <= 6 &&
+            (compact.length === 6 || compact.length <= 6-fields.indexOf(event.target)))) return;
+      }
+      if (!address && !six && !/^[a-z0-9]{6}(?:[a-z0-9]{26})?$/i.test(text)) return;
+      cancel(event);
+      if (!allowed() || leaving) return notice(differentAddress);
+      if (composing || event.isComposing || !ready(box)) return notice(noCode);
+      let code = text;
+      if (address) {
+        if (text.split(/\s+/).filter(part => /[./]/.test(part)).length > 1 ||
+            (text.match(/:\/\//g) || []).length > 1) return notice(noCode);
+        const url = !/[\s\\]/.test(text) && readAddress(text);
+        if (!url || url.origin !== origin || url.username || url.password) return notice(differentAddress);
+        code = codeIn(url);
+        if (!code) return notice(noCode);
+      }
+      if (six && (!address || (!legacy.test(code) && !/^[a-z0-9]{6}$/i.test(code)))) return notice(noCode);
+      const previousValues = fields.map(f => f.value);
+      let submitted = false;
+      const mark = () => { submitted = true; };
+      form.addEventListener('submit', mark, true);
+      try {
+        fields[0].value = code;
+        fields[0].dispatchEvent(new Event('input', {bubbles:true}));
+        if (!six) form.requestSubmit();
+      } finally {
+        form.removeEventListener('submit', mark, true);
+        if (!submitted) {
+          fields.forEach((f,i) => f.value = previousValues[i]);
+          notice(noCode);
+        }
+      }
+    }
     """#
 }

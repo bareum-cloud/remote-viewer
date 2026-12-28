@@ -40,6 +40,12 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     /// The page asking for this Mac's clipboard text (see `clipboardScript`).
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
+        // Bareum — 응답형 처리기에서 번호를 발급하고 완료를 확인한 뒤 페이지를 놓는다.
+        if message.name == AccessLogin.handler, let owner, owner.isHostPage(message.frameInfo),
+           let body = message.body as? [String: Any] {
+            replyHandler(owner.receiveLogin(body), nil)
+            return
+        }
         guard message.name == Self.clipboardReadHandler, let owner, owner.isHostPage(message.frameInfo) else {
             replyHandler(nil, "NotAllowedError")
             return
@@ -76,11 +82,14 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
         var remote = pictureReady();
         var generation = window.trvInput?.generation() ?? 0;
         var state = remote + ':' + login + ':' + connected + ':' + connectionShowing + ':' + generation;
+        const access = window.bareumLogin?.inspect() || {}; // Bareum
+        state += JSON.stringify(access);
         if (state === last) return;
         last = state;
-        try { window.webkit.messageHandlers.trvState.postMessage({ remote, login, connected, connectionShowing, generation }); } catch (e) {}
+        try { window.webkit.messageHandlers.trvState.postMessage({ remote, login, connected, connectionShowing, generation, access }); } catch (e) {}
       }
-      window.addEventListener('trv-input-state', report);
+      for (const name of ['trv-input-state','DOMContentLoaded','load','bareum-ready'])
+        window.addEventListener(name, report);
       ['loadeddata', 'playing', 'pause', 'emptied', 'resize', 'error'].forEach(function (name) {
         document.getElementById('screen')?.addEventListener(name, report);
       });
@@ -121,7 +130,9 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
       })();
       report();
       new MutationObserver(report).observe(document.documentElement, {
-        subtree: true, attributes: true, attributeFilter: ['hidden']
+        subtree: true, attributes: true, childList:true, attributeFilter: [
+          'hidden','disabled','readonly','inert','class','style','type','autocomplete','id','data-i18n-placeholder','href'
+        ]
       });
     })();
     """
@@ -130,7 +141,8 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     static let focusLoginScript = """
     (function () {
       var f = document.getElementById('authToken');
-      if (!f) return 'no field';
+      if (!f || f.form?.hidden || f.disabled || f.readOnly || f.closest('[hidden],[inert]') ||
+          f.form?.contains(document.activeElement) || window.bareumLogin?.inspect().locked) return 'unchanged';
       f.focus();
       var a = document.activeElement, style = getComputedStyle(f);
       return 'active=' + (a ? (a.id || a.tagName) : 'none') + ' hasFocus=' + document.hasFocus() +
@@ -139,25 +151,11 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     })()
     """
 
-    /// 접속 코드를 양식에 한 번 대신 넣는다. 코드는 스크립트 글자가 아니라 인자(`code`)로 간다.
-    /// 접속 코드를 받는 칸(`LoginHelp.script` 참고)이 아니면 넣지 않는다.
-    static let submitCodeScript = """
-    var f = document.getElementById('authToken'), form = document.getElementById('authForm');
-    if (location.origin !== new URL(expected).origin || new URL(document.baseURI).origin !== location.origin ||
-        !f || !form || f.form !== form ||
-        form.hidden || f.getAttribute('data-i18n-placeholder') !== 'conn.authPlaceholder') return false;
-    f.value = code;
-    window.dispatchEvent(new Event('bareumAutoStart'));
-    try { form.requestSubmit(); }
-    finally { window.dispatchEvent(new Event('bareumAutoEnd')); }
-    return true;
-    """
-
     /// Takes focus off the password field once the sign-in form is gone.
     static let blurLoginScript = """
     (function () {
-      var f = document.getElementById('authToken');
-      if (f && document.activeElement === f) f.blur();
+      var f = document.activeElement; // Bareum
+      if (f?.form?.id === 'authForm') f.blur();
     })()
     """
 

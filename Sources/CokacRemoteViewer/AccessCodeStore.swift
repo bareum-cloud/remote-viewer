@@ -4,6 +4,7 @@ import Security
 struct AccessCode: Codable, Equatable {
     let code: String
     var rejected: Bool
+    var pending: UUID? // Bareum — 이전 레코드는 미결 없음으로 읽는다.
 
     init(_ code: String, rejected: Bool = false) {
         self.code = code
@@ -16,30 +17,7 @@ protocol AccessCodeStore: AnyObject {
     func put(_ value: AccessCode?, for server: Server) throws
 }
 
-enum AccessAction { case none, ask, edit }
-
-extension AccessCodeStore {
-    func automatic(for server: Server, link: String?) throws -> String? {
-        if let link { return link }
-        guard let saved = try get(server), !saved.rejected else { return nil }
-        return saved.code
-    }
-
-    func result(for server: Server, code: String, automatic: Bool, status: Int) throws -> AccessAction {
-        guard !code.isEmpty, status == 200 || status == 401 else { return .none }
-        // 오래된 응답이나 다른 링크의 실패가 새로 저장한 키를 막지 않게 한다.
-        guard var saved = try get(server), saved.code == code else {
-            return status == 200 && !automatic ? .ask : .none
-        }
-        let rejected = status == 401
-        guard saved.rejected != rejected else { return .none }
-        saved.rejected = rejected
-        try put(saved, for: server)
-        return rejected ? .edit : .none
-    }
-}
-
-private extension Server {
+extension Server {
     var accessAccount: String { id.uuidString + "|" + address }
 }
 

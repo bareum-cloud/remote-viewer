@@ -4,10 +4,11 @@ import WebKit
 /// 창 하나. 서버 목록과, 있으면 지금 연결 하나의 화면을 번갈아 보인다.
 ///
 /// 연결은 `current` 하나뿐이고 번호(`currentID`)로 가린다. 떠나기 시작하는 순간 번호를 버리므로
-/// 그 뒤에 온 메시지 · 콜백은 모두 무시된다.
+/// 그 뒤에는 이미 시작한 인증의 저장 결과만 받는다.
 final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     let window: BareumViewerWindow // Bareum
     let list: ServerListView
+    let access = AccessLedger() // Bareum
     let codes: AccessCodeStore // Bareum
     let store: ServerStore
     /// 연결하기 전에 묻는다. 거짓이면 연결하지 않는다(손쉬운 사용 권한이 아직 없다).
@@ -117,9 +118,9 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
 
     // MARK: - 창
 
-    func showWindow() {
+    func showWindow(orderFront: Bool = true) { // Bareum
         if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
+        if orderFront { window.makeKeyAndOrderFront(nil) } // Bareum
         if !screenVisible {
             moveFocusToList()
             if !requestedLocalNetwork {
@@ -315,7 +316,10 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func resumeReload() {
         guard !reloadBlocked, let id = pendingReloadID else { return }
         pendingReloadID = nil
-        if id == currentID, let target { connect(target, fresh: true) }
+        if id == currentID, var target { // Bareum
+            target.code = current?.code
+            connect(target, fresh: true)
+        }
     }
 
     func windowDidEndSheet(_ notification: Notification) {
