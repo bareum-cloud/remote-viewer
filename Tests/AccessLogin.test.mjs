@@ -17,6 +17,34 @@ function blocked(page, field, text) {
 }
 
 for (const six of [false,true]) {
+  test('manual submission without storage preserves each response: ' + (six ? 'six' : 'single'), async () => {
+    const p = fixture({six});
+    let submissions = 0;
+    p.window.webkit.messageHandlers.bareumAuth.postMessage = async event => {
+      assert.equal(event.kind, six ? 'six' : 'single');
+      assert.ok(!event.id);
+      submissions++;
+      return '';
+    };
+    const cases = [[200,{ok:true}], [401,{error:'Incorrect passcode.'}],
+      [401,{error:'Direct access has expired.'}], [429,{}], [400,{}]];
+    for (const [status, body] of cases) {
+      const work = p.submit('sample');
+      await tick();
+      assert.equal(p.requests.length, submissions);
+      const request = p.requests.at(-1);
+      assert.ok(JSON.parse(request.options.body).token === 'sample');
+      request.done(status, body);
+      const response = await work;
+      assert.equal(response.status, status);
+      assert.equal(await response.json(), body);
+    }
+    assert.equal(submissions, cases.length);
+    p.window.webkit.messageHandlers.bareumAuth.postMessage = async () => false;
+    await assert.rejects(p.submit('sample'));
+    assert.equal(p.requests.length, cases.length);
+  });
+
   test('waiting form blocks every paste before the host sees it: ' + (six ? 'six' : 'single'), () => {
     const p = fixture({six});
     let waiting = true;

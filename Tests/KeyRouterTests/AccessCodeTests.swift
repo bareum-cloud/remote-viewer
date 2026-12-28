@@ -19,7 +19,7 @@ final class AccessCodeTests: XCTestCase {
         waiting.pending = UUID()
         try store.put(waiting, for: server)
         XCTAssertTrue(try store.get(server)?.pending == waiting.pending)
-        XCTAssertNil(try AccessLedger().begin(sessionID: 1, document: "a", server: server, kind: .single, codes: store))
+        XCTAssertNil(AccessLedger().begin(sessionID: 1, document: "a", server: server, kind: .single, codes: store))
         try store.put(AccessCode(sample, rejected: true), for: server)
         XCTAssertTrue(try store.get(server)?.rejected == true)
         try store.put(nil, for: server)
@@ -53,16 +53,16 @@ final class AccessCodeTests: XCTestCase {
                                               link: "ABCDEF", codes: codes))
         XCTAssertTrue(first.matches && first.token == "ABCDEF" && codes.get(server)?.pending == first.id)
         for link in [nil, "abcdef"] {
-            XCTAssertNil(try AccessLedger().begin(sessionID: 2, document: "b", server: server, kind: .six, link: link, codes: codes))
+            XCTAssertNil(AccessLedger().begin(sessionID: 2, document: "b", server: server, kind: .six, link: link, codes: codes))
         }
         let different = try XCTUnwrap(ledger.begin(sessionID: 2, document: "b", server: server, kind: .six,
                                                   link: "123456", codes: codes))
-        XCTAssertEqual(try ledger.complete(different, .accepted, live: server, codes: codes), .none)
-        XCTAssertEqual(try ledger.complete(first, .denied, live: server, codes: codes), .edit)
-        XCTAssertNil(try ledger.begin(sessionID: 3, document: "c", server: server, kind: .six, link: "abcdef", codes: codes))
+        XCTAssertEqual(ledger.complete(different, .accepted, live: server, codes: codes), .none)
+        XCTAssertEqual(ledger.complete(first, .denied, live: server, codes: codes), .edit)
+        XCTAssertNil(ledger.begin(sessionID: 3, document: "c", server: server, kind: .six, link: "abcdef", codes: codes))
         let manual = try XCTUnwrap(ledger.begin(sessionID: 3, document: "c", server: server, kind: .six,
                                                manual: "ABCDEF", codes: codes))
-        XCTAssertEqual(try ledger.complete(manual, .accepted, live: server, codes: codes), .none)
+        XCTAssertEqual(ledger.complete(manual, .accepted, live: server, codes: codes), .none)
         XCTAssertTrue(codes.get(server) == original)
     }
 
@@ -92,21 +92,21 @@ final class AccessCodeTests: XCTestCase {
             let first = try manual()
             XCTAssertTrue(first.matches && first.token == input)
             XCTAssertEqual(codes.get(server)?.pending, first.id)
-            XCTAssertEqual(try ledger.complete(first, .unknown, live: server, codes: codes), .none)
+            XCTAssertEqual(ledger.complete(first, .unknown, live: server, codes: codes), .none)
             for link in [nil, saved] {
-                XCTAssertTrue(try AccessLedger().begin(sessionID: 2, document: "b", server: server,
+                XCTAssertTrue(AccessLedger().begin(sessionID: 2, document: "b", server: server,
                                                        kind: kind, link: link, codes: codes) == nil)
             }
             for outcome in [AccessOutcome.unsent, .expired, .retry] {
                 let retry = try manual()
                 XCTAssertEqual(codes.get(server)?.pending, retry.id)
-                XCTAssertEqual(try ledger.complete(retry, outcome, live: server, codes: codes), .none)
+                XCTAssertEqual(ledger.complete(retry, outcome, live: server, codes: codes), .none)
                 XCTAssertEqual(codes.get(server)?.pending, first.id)
             }
             let last = try manual()
-            XCTAssertEqual(try ledger.complete(first, .denied, live: server, codes: codes), .none)
+            XCTAssertEqual(ledger.complete(first, .denied, live: server, codes: codes), .none)
             XCTAssertEqual(codes.get(server)?.pending, last.id)
-            XCTAssertEqual(try ledger.complete(last, .accepted, live: server, codes: codes), .none)
+            XCTAssertEqual(ledger.complete(last, .accepted, live: server, codes: codes), .none)
             XCTAssertTrue(codes.get(server) == original)
             for outcome in [AccessOutcome.unsent, .expired, .retry] {
                 XCTAssertEqual(try ledger.complete(manual(), outcome, live: server, codes: codes), .none)
@@ -125,7 +125,7 @@ final class AccessCodeTests: XCTestCase {
                                               manual: original.code.uppercased(), codes: codes))
         XCTAssertFalse(other.matches)
         XCTAssertTrue(codes.get(server) == original)
-        XCTAssertEqual(try ledger.complete(other, .accepted, live: server, codes: codes), .ask)
+        XCTAssertEqual(ledger.complete(other, .accepted, live: server, codes: codes), .ask)
     }
 
     func testLegacyAndUncertainCompletion() throws {
@@ -136,7 +136,7 @@ final class AccessCodeTests: XCTestCase {
         codes.put(original, for: server)
         for outcome in [AccessOutcome.unsent, .retry, .expired, .unknown] {
             let attempt = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: codes))
-            XCTAssertEqual(try ledger.complete(attempt, outcome, live: server, codes: codes), .none)
+            XCTAssertEqual(ledger.complete(attempt, outcome, live: server, codes: codes), .none)
             XCTAssertTrue((codes.get(server)?.pending != nil) == (outcome == .unknown))
             XCTAssertFalse(codes.get(server)!.rejected)
         }
@@ -152,8 +152,8 @@ final class AccessCodeTests: XCTestCase {
             try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, manual: value, codes: codes))
         }
         let first = try start(sample), second = try start("other")
-        XCTAssertEqual(try ledger.complete(second, .accepted, live: server, codes: codes), .ask)
-        XCTAssertEqual(try ledger.complete(first, .accepted, live: server, codes: codes), .none)
+        XCTAssertEqual(ledger.complete(second, .accepted, live: server, codes: codes), .ask)
+        XCTAssertEqual(ledger.complete(first, .accepted, live: server, codes: codes), .none)
         ledger.changed(server)
         XCTAssertFalse(try ledger.valid(second, live: server, codes: codes))
         codes.put(AccessCode(sample), for: server)
@@ -162,40 +162,117 @@ final class AccessCodeTests: XCTestCase {
         ledger.changed(server)
         codes.put(AccessCode(sample), for: server)
         ledger.changed(server)
-        XCTAssertEqual(try ledger.complete(third, .denied, live: server, codes: codes), .none)
+        XCTAssertEqual(ledger.complete(third, .denied, live: server, codes: codes), .none)
         XCTAssertTrue(codes.get(server)?.rejected == false)
     }
 
-    func testWriteFailureAndManualRecovery() throws {
-        final class FailingStore: AccessCodeStore {
-            var record: AccessCode?
-            var writable = false
-            func get(_ server: Server) -> AccessCode? { record }
-            func put(_ value: AccessCode?, for server: Server) throws {
-                if !writable { throw KeychainFailure(status: errSecNotAvailable) }
-                record = value
+    func testDirectSubmissionDuringStoreFailure() throws {
+        var rows = 0
+        for fault in [FaultStore.Fault.read, .write] {
+            for kind in [AccessFormKind.single, .six] {
+                for same in [false, true] {
+                    for outcome in [AccessOutcome.accepted, .denied, .expired, .retry, .unknown] {
+                        for link in [false, true] {
+                            let store = FaultStore(), ledger = AccessLedger()
+                            let saved = String(sample.prefix(6))
+                            let value = same ? (kind == .single ? saved : saved.lowercased()) : "otherz"
+                            let original = AccessCode(saved)
+                            store.memory.put(original, for: server)
+                            store.fault = fault
+                            let row = "\(fault) \(kind) same=\(same) \(outcome) link=\(link)"
+                            let attempt = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server,
+                                kind: kind, manual: link ? nil : value, link: link ? value : nil, codes: store), row)
+                            rows += 1
+                            XCTAssertTrue(attempt.token == (link ? kind.submitted(value) : value), row)
+                            // 다른 값에는 미결을 쓰지 않는다. 저장 동의를 받아야 쓰기 장애를 알 수 있다.
+                            let failed = fault == .read || same
+                            let calls = store.calls
+                            let action = ledger.complete(attempt, outcome, live: server, codes: store)
+                            XCTAssertEqual(action, !failed && !link && outcome == .accepted ? .ask : .none, row)
+                            if failed {
+                                XCTAssertEqual(store.calls, calls, row)
+                                store.fault = nil
+                                XCTAssertTrue(ledger.begin(sessionID: 2, document: "b", server: server,
+                                                           kind: kind, codes: store) == nil, row)
+                                XCTAssertEqual(store.calls, calls, row)
+                            }
+                            XCTAssertTrue(store.memory.get(server) == original, row)
+                        }
+                    }
+                }
             }
         }
-        let store = FailingStore(), ledger = AccessLedger()
-        store.record = AccessCode(sample)
-        func begin() throws -> AccessAttempt? {
-            try ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: store)
+        XCTAssertEqual(rows, 80)
+    }
+
+    func testRestartRequiresPendingAndPersistsDenial() throws {
+        for fault in [FaultStore.Fault.read, .write] {
+            let store = FaultStore(), ledger = AccessLedger()
+            store.memory.put(AccessCode(sample), for: server)
+            store.fault = fault
+            func automatic(_ session: AccessLedger) -> AccessAttempt? {
+                session.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: store)
+            }
+            let direct = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
+                                                    manual: sample, codes: store))
+            XCTAssertEqual(ledger.complete(direct, .denied, live: server, codes: store), .none)
+            let restarted = AccessLedger()
+            var warnings = 0
+            restarted.onWarning = { _, show in if show { warnings += 1 } }
+            XCTAssertTrue(automatic(restarted) == nil)
+            store.fault = .write
+            XCTAssertTrue(automatic(restarted) == nil)
+            XCTAssertEqual(warnings, 1)
+            XCTAssertNil(store.memory.get(server)?.pending)
+            store.fault = nil
+            XCTAssertTrue(automatic(ledger) == nil)
+            let sent = try XCTUnwrap(automatic(restarted))
+            XCTAssertEqual(store.memory.get(server)?.pending, sent.id)
+            XCTAssertTrue(automatic(AccessLedger()) == nil)
+            XCTAssertEqual(restarted.complete(sent, .denied, live: server, codes: store), .edit)
+            XCTAssertTrue(store.memory.get(server)?.rejected == true)
+            XCTAssertTrue(automatic(AccessLedger()) == nil)
         }
-        XCTAssertThrowsError(try begin())
-        XCTAssertThrowsError(try ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
-                                              manual: sample, codes: store))
-        XCTAssertNil(store.record?.pending)
-        store.writable = true
-        let attempt = try XCTUnwrap(begin())
-        store.writable = false
-        XCTAssertThrowsError(try ledger.complete(attempt, .denied, live: server, codes: store))
-        XCTAssertNil(try begin())
-        XCTAssertTrue(store.record?.pending == attempt.id && store.record?.rejected == false)
-        store.writable = true
-        let manual = try XCTUnwrap(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single,
-                                               manual: sample, codes: store))
-        XCTAssertEqual(try ledger.complete(manual, .accepted, live: server, codes: store), .none)
-        XCTAssertEqual(try ledger.complete(attempt, .denied, live: server, codes: store), .none)
-        XCTAssertTrue(store.record == AccessCode(sample))
+    }
+
+    func testCompletionFailurePreservesPendingAndIgnoresLateResults() throws {
+        for fault in [FaultStore.Fault.read, .write] {
+            for source in [AccessAttempt.Source.manual, .link, .saved] {
+                let store = FaultStore(), ledger = AccessLedger()
+                store.memory.put(AccessCode(sample), for: server)
+                let attempt = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
+                    manual: source == .manual ? sample : nil, link: source == .link ? sample : nil, codes: store))
+                store.fault = fault
+                XCTAssertEqual(ledger.complete(attempt, .denied, live: server, codes: store), .none)
+                store.fault = nil
+                let calls = store.calls
+                XCTAssertEqual(ledger.complete(attempt, .accepted, live: server, codes: store), .none)
+                let next = try XCTUnwrap(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single,
+                                                       manual: sample, codes: store))
+                XCTAssertEqual(ledger.complete(next, .accepted, live: server, codes: store), .none)
+                XCTAssertEqual(store.calls, calls)
+                XCTAssertEqual(store.memory.get(server)?.pending, attempt.id)
+                XCTAssertTrue(store.memory.get(server)?.rejected == false)
+            }
+        }
+    }
+}
+
+final class FaultStore: AccessCodeStore {
+    enum Fault { case read, write }
+    let memory = MemoryAccessCodes()
+    var fault: Fault?
+    private(set) var calls = 0
+
+    func get(_ server: Server) throws -> AccessCode? {
+        calls += 1
+        if fault == .read { throw KeychainFailure(status: errSecNotAvailable) }
+        return memory.get(server)
+    }
+
+    func put(_ value: AccessCode?, for server: Server) throws {
+        calls += 1
+        if fault == .write { throw KeychainFailure(status: errSecNotAvailable) }
+        memory.put(value, for: server)
     }
 }

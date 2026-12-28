@@ -226,6 +226,7 @@ extension Strings {
     static let hideAccess = text("가리기", "Hide")
     // Bareum — 준비 실패와 오입력을 구분하지 않는 호스트도 있다.
     static let accessRejected = text("인증되지 않았습니다. 접속 코드를 확인해 주세요.", "Sign-in failed. Check the access code.")
+    static let accessStorageFailure = text("키체인 오류로 접속 코드를 저장하지 못했습니다.", "Keychain error. The access code could not be saved.")
     static let accessPending = text("결과를 확인하지 못했습니다. 직접 입력해 주세요.", "Sign-in unconfirmed. Enter the code manually.")
     static let accessRetry = text("잠시 후 다시 시도해 주세요.", "Please try again later.")
     static let accessExpired = text("직접 접속 시간이 만료됐습니다.", "Direct access has expired.")

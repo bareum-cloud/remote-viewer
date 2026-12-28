@@ -115,22 +115,135 @@ final class AccessFormWebViewTests: XCTestCase {
         }
     }
 
-    func testManualReservationFailureDoesNotSend() throws {
-        final class ReadOnlyStore: AccessCodeStore {
-            var record: AccessCode?
-            func get(_ server: Server) -> AccessCode? { record }
-            func put(_ value: AccessCode?, for server: Server) throws { throw KeychainFailure(status: -1) }
+    func testDirectSubmissionWithoutStoragePreservesHostResponse() throws {
+        for link in [false, true] {
+            for fault in [FaultStore.Fault.read, .write] {
+                let codes = FaultStore()
+                try setup(codes: codes)
+                defer { close() }
+                let original = AccessCode("wrong")
+                if !link {
+                    viewer.connect(server: server)
+                    until { self.viewer.current?.loginShowing == true && self.viewer.current?.loginSerial != nil }
+                }
+                codes.memory.put(original, for: server)
+                codes.fault = fault
+                func submit(_ value: String) {
+                    if link { viewer.connect(text: server.address + "t/" + value) }
+                    else { XCTAssertTrue(check("authToken.value = '\(value)'; authForm.requestSubmit(); true")) }
+                }
+                submit(original.code)
+                until { self.posts.count == 1 && self.check("!authError.hidden") }
+                XCTAssertTrue(check(link ? "authError.textContent.length > 0" : "authError.textContent.includes('Incorrect')"))
+                XCTAssertNil(viewer.window.attachedSheet)
+                XCTAssertFalse(viewer.window.subtitle.isEmpty)
+                let calls = codes.calls
+                codes.fault = nil
+                viewer.disconnect()
+                viewer.connect(server: server)
+                until { self.viewer.current?.loginShowing == true && self.viewer.current?.loginSerial != nil }
+                XCTAssertEqual(posts.count, 1)
+                XCTAssertTrue(viewer.window.subtitle.isEmpty)
+                submit(FakeHost.code)
+                until { self.viewer.current?.remoteShowing == true }
+                XCTAssertEqual(posts.count, 2)
+                XCTAssertEqual(codes.calls, calls)
+                XCTAssertNil(viewer.window.attachedSheet)
+                XCTAssertTrue(codes.memory.get(server) == original)
+            }
         }
-        let codes = ReadOnlyStore()
+    }
+
+    func testOriginalFormsAcceptManualRetryDuringOutage() throws {
+        for sample in ["old", "new"] {
+            for fault in [FaultStore.Fault.read, .write] {
+                let codes = FaultStore()
+                try setup(sample, codes: codes)
+                defer { close() }
+                let original = AccessCode("otherz", rejected: true)
+                codes.memory.put(original, for: server)
+                codes.fault = fault
+                viewer.connect(server: server)
+                until { self.viewer.current?.loginSerial != nil }
+                XCTAssertTrue(posts.isEmpty)
+                XCTAssertNil(viewer.window.attachedSheet)
+                func enter(_ value: String) {
+                    XCTAssertTrue(check("""
+                    authToken.value = '\(value)';
+                    authToken.dispatchEvent(new Event('input', {bubbles:true}));
+                    if (!authToken.closest('.authCode')) authForm.requestSubmit();
+                    true
+                    """))
+                }
+                enter(original.code)
+                let denied = sample == "new" ? "authForm.classList.contains('invalid')" : "!authError.hidden"
+                until { self.posts.count == 1 && self.check(denied) }
+                XCTAssertTrue(viewer.window.subtitle.contains(Strings.accessStorageFailure))
+                XCTAssertNil(viewer.window.attachedSheet)
+                let calls = codes.calls
+                enter(FakeHost.code)
+                until { self.viewer.current?.remoteShowing == true }
+                XCTAssertEqual(posts.count, 2)
+                XCTAssertEqual(codes.calls, calls)
+                XCTAssertTrue(codes.memory.get(server) == original)
+                XCTAssertNil(viewer.window.attachedSheet)
+            }
+        }
+    }
+
+    func testSaveConsentFailureDoesNotBlockConnection() throws {
+        for fault in [FaultStore.Fault.read, .write] {
+            let codes = FaultStore()
+            try setup(codes: codes)
+            defer { close() }
+            let original = AccessCode("wrong", rejected: true)
+            codes.memory.put(original, for: server)
+            viewer.connect(server: server)
+            until { self.viewer.current?.loginSerial != nil }
+            XCTAssertTrue(check("authToken.value = '\(FakeHost.code)'; authForm.requestSubmit(); true"))
+            until { self.viewer.window.attachedSheet != nil }
+            codes.fault = fault
+            let sheet = try XCTUnwrap(viewer.window.attachedSheet)
+            viewer.window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            until { self.viewer.current?.remoteShowing == true && self.viewer.access.isPaused(self.server) }
+            XCTAssertTrue(viewer.window.subtitle.contains(Strings.accessStorageFailure))
+            XCTAssertNil(viewer.window.attachedSheet)
+            XCTAssertTrue(codes.memory.get(server) == original)
+        }
+    }
+
+    func testOnlySuccessfulEditorWriteResumesSavedLogin() throws {
+        let codes = FaultStore()
         try setup(codes: codes)
         defer { close() }
-        viewer.connect(server: server)
-        until { self.viewer.current?.loginShowing == true }
-        codes.record = AccessCode("wrong", rejected: true)
-        XCTAssertTrue(check("authToken.value = 'wrong'; authForm.requestSubmit(); true"))
-        until { self.check("!authError.hidden") }
-        XCTAssertTrue(posts.isEmpty)
-        XCTAssertTrue(codes.record?.rejected == true)
+        codes.memory.put(AccessCode(FakeHost.code), for: server)
+        codes.fault = .write
+        let ledger = viewer.access
+        func automatic(_ target: Server) -> AccessAttempt? {
+            ledger.begin(sessionID: 2, document: "b", server: target, kind: .single, codes: codes)
+        }
+        let direct = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
+                                                manual: FakeHost.code, codes: codes))
+        XCTAssertThrowsError(try viewer.applyEdit(old: server, next: server, change: .replace(FakeHost.code)))
+        XCTAssertThrowsError(try viewer.applyEdit(old: server, next: server, change: .keep))
+        codes.fault = nil
+        codes.memory.put(nil, for: server)
+        try viewer.applyEdit(old: server, next: server, change: .keep)
+        try viewer.writeAccess(AccessCode(FakeHost.code), for: server)
+        XCTAssertTrue(automatic(server) == nil)
+        let other = Server(name: "Other", address: "https://example.org/")
+        codes.memory.put(AccessCode(FakeHost.code), for: other)
+        XCTAssertTrue(automatic(other) != nil)
+        let editor = ServerEditor(server: server)
+        try viewer.configureAccess(editor)
+        codes.fault = .write
+        XCTAssertThrowsError(try editor.onSave?(server))
+        XCTAssertTrue(ledger.isPaused(server))
+        codes.fault = nil
+        try editor.onSave?(server)
+        let next = try XCTUnwrap(automatic(server))
+        XCTAssertEqual(ledger.complete(direct, .denied, live: server, codes: codes), .none)
+        XCTAssertEqual(codes.memory.get(server)?.pending, next.id)
     }
 
     func testManualResultDuringLeave() throws {

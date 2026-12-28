@@ -42,6 +42,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private(set) var quitting = false
     private var lastContentProcessExit: TimeInterval?
     private var editor: ServerEditor?
+    private var accessWarningID: Int?
 
     init(codes: AccessCodeStore = MemoryAccessCodes(), // Bareum
          store: ServerStore = ServerStore(), capture: KeyCapture = .shared,
@@ -79,6 +80,16 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         window.center()
         _ = window.setFrameAutosaveName("MainWindow")
 
+        // 로그인 응답을 기다리는 동안 시트를 띄우면 입력과 접속이 함께 막힌다.
+        access.onWarning = { [weak self] server, show in
+            guard let self, !self.quitting else { return }
+            if !self.screenVisible {
+                if show { self.list.showMessage(Strings.accessStorageFailure) }
+            } else if self.current?.serverID == server.id && self.current?.origin.absoluteString == server.address {
+                self.accessWarningID = show ? self.currentID : nil
+                self.captureStateChanged()
+            }
+        }
         wireList()
         list.probe.onChange = { [weak list] in list?.showProbeStatuses($0) } // Bareum
         toolbar.onDisconnect = { [weak self] in self?.disconnect() }
@@ -202,7 +213,9 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     func captureStateChanged() {
-        window.subtitle = subtitle(waiting: screenVisible && current?.pageArrived != true)
+        let status = subtitle(waiting: screenVisible && current?.pageArrived != true)
+        let warning = screenVisible && accessWarningID == currentID ? Strings.accessStorageFailure : ""
+        window.subtitle = [status, warning].filter { !$0.isEmpty }.joined(separator: " · ")
         BareumCapsLockIndicator.update(in: window.contentView, enabled: capture.capsLockOn) // Bareum
     }
 
@@ -524,10 +537,14 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         openEditor(ServerEditor(server: server))
     }
 
-    private func openEditor(_ editor: ServerEditor) {
+    func openEditor(_ editor: ServerEditor, afterDenial: Bool = false) {
         guard window.attachedSheet == nil else { return }
         do { try configureAccess(editor) } // Bareum
-        catch { tell(error.localizedDescription); return }
+        catch {
+            if afterDenial, let server = editor.original { access.storageFailed(server) }
+            else { tell(error.localizedDescription) }
+            return
+        }
         self.editor = editor
         capture.beginSuspend("server editor")
         window.beginSheet(editor.window) { [weak self] _ in

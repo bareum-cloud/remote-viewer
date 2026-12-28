@@ -63,34 +63,63 @@ struct AccessAttempt {
 final class AccessLedger {
     private var generations: [String:Int] = [:]
     private var latest: [String:UUID] = [:]
+    private var paused: Set<String> = []
+    private var warned: Set<String> = []
+    var onWarning: ((Server, Bool) -> Void)?
 
     func changed(_ server: Server) {
         generations[server.accessAccount, default: 0] += 1
         latest[server.accessAccount] = nil
     }
 
-    func begin(sessionID: Int, document: String, server: Server?, kind: AccessFormKind,
-               manual: String? = nil, link: String? = nil, codes: AccessCodeStore) throws -> AccessAttempt? {
-        var record = try server.flatMap { try codes.get($0) }
-        let saved = record.flatMap { kind.submitted($0.code) }
-        let automatic = link.map { kind.submitted($0) } ?? saved
-        guard let token = manual ?? automatic, !token.isEmpty else { return nil }
-        // 수동 요청 본문은 그대로 보존하고 비교할 때만 양쪽에 같은 규칙을 적용한다.
-        let matches = saved != nil && kind.submitted(token) == saved
-        let id = UUID()
-        let previousPending = record?.pending
-        if let server, matches {
-            // 직접 입력만 보류 중인 값을 다시 시도할 수 있다. 전송 전 기록은 모두 같다.
-            guard manual != nil || (record?.rejected == false && record?.pending == nil) else { return nil }
-            record?.pending = id
-            try codes.put(record, for: server)
-            changed(server)
+    func isPaused(_ server: Server) -> Bool { paused.contains(server.accessAccount) }
+
+    func storageFailed(_ server: Server, pause: Bool = true) {
+        if pause, paused.insert(server.accessAccount).inserted {
+            changed(server) // 장애 전의 응답과 저장 동의도 무효로 한다.
         }
-        if let server, matches || manual != nil { latest[server.accessAccount] = id }
-        return AccessAttempt(id: id, document: document, sessionID: sessionID,
-                             source: manual != nil ? .manual : link == nil ? .saved : .link,
-                             token: token, server: server, generation: server.flatMap { generations[$0.accessAccount] } ?? 0,
-                             record: record, previousPending: previousPending, matches: matches)
+        if warned.insert(server.accessAccount).inserted { onWarning?(server, true) }
+    }
+
+    func savedInEditor(_ server: Server) {
+        paused.remove(server.accessAccount)
+        if warned.remove(server.accessAccount) != nil { onWarning?(server, false) }
+    }
+
+    func begin(sessionID: Int, document: String, server: Server?, kind: AccessFormKind,
+               manual: String? = nil, link: String? = nil, codes: AccessCodeStore) -> AccessAttempt? {
+        let source: AccessAttempt.Source = manual != nil ? .manual : link == nil ? .saved : .link
+        let direct = manual ?? link.flatMap(kind.submitted)
+        guard source == .saved || direct?.isEmpty == false else { return nil }
+        let id = UUID()
+        // 서버를 연결하지 않은 시도는 응답이 와도 저장하거나 동의를 묻지 않는다.
+        func withoutStorage() -> AccessAttempt? {
+            guard let direct else { return nil }
+            return AccessAttempt(id: id, document: document, sessionID: sessionID, source: source,
+                                 token: direct, server: nil, generation: 0, record: nil, previousPending: nil, matches: false)
+        }
+        guard let server, !isPaused(server) else { return withoutStorage() }
+        do {
+            var record = try codes.get(server)
+            let saved = record.flatMap { kind.submitted($0.code) }
+            guard let token = direct ?? saved else { return nil }
+            // 수동 요청 본문은 그대로 보존하고 비교할 때만 양쪽에 같은 규칙을 적용한다.
+            let matches = source == .saved || (saved != nil && kind.submitted(token) == saved)
+            let previousPending = record?.pending
+            if matches {
+                guard source == .manual || (record?.rejected == false && record?.pending == nil) else { return nil }
+                record?.pending = id
+                try codes.put(record, for: server)
+                changed(server)
+            }
+            if matches || source == .manual { latest[server.accessAccount] = id }
+            return AccessAttempt(id: id, document: document, sessionID: sessionID, source: source,
+                                 token: token, server: server, generation: generations[server.accessAccount, default: 0],
+                                 record: record, previousPending: previousPending, matches: matches)
+        } catch {
+            storageFailed(server, pause: source != .saved)
+            return withoutStorage()
+        }
     }
 
     func valid(_ attempt: AccessAttempt, live: Server?, codes: AccessCodeStore) throws -> Bool {
@@ -103,24 +132,30 @@ final class AccessLedger {
     enum Action { case none, ask, edit }
 
     func complete(_ attempt: AccessAttempt, _ outcome: AccessOutcome, live: Server?,
-                  codes: AccessCodeStore) throws -> Action {
-        guard try valid(attempt, live: live, codes: codes), let live else { return .none }
-        guard attempt.matches, var record = attempt.record else {
-            return outcome == .accepted && attempt.source == .manual ? .ask : .none
+                  codes: AccessCodeStore) -> Action {
+        guard let live else { return .none }
+        do {
+            guard try valid(attempt, live: live, codes: codes) else { return .none }
+            guard attempt.matches, var record = attempt.record else {
+                return outcome == .accepted && attempt.source == .manual ? .ask : .none
+            }
+            guard record.pending == attempt.id else { return .none }
+            switch outcome {
+            case .accepted, .denied:
+                record.rejected = outcome == .denied
+                record.pending = nil
+            case .expired, .retry, .unsent:
+                // 직접 재시도에 대한 일시 오류로 앞선 미결을 풀지 않는다.
+                record.pending = attempt.previousPending
+            case .unknown: return .none
+            }
+            try codes.put(record, for: live)
+            changed(live)
+            return outcome == .denied ? .edit : .none
+        } catch {
+            storageFailed(live)
+            return .none
         }
-        guard record.pending == attempt.id else { return .none }
-        switch outcome {
-        case .accepted, .denied:
-            record.rejected = outcome == .denied
-            record.pending = nil
-        case .expired, .retry, .unsent:
-            // 직접 재시도에 대한 일시 오류로 앞선 미결을 풀지 않는다.
-            record.pending = attempt.previousPending
-        case .unknown: return .none
-        }
-        try codes.put(record, for: live)
-        changed(live)
-        return outcome == .denied ? .edit : .none
     }
 }
 
@@ -143,26 +178,24 @@ extension ViewerController {
     // 떠나는 중에도 저장부터 끝낸다. 새 값은 같은 화면에서 동의받아야 한다.
     func completeLogin(_ attempt: AccessAttempt, outcome: AccessOutcome) {
         guard let server = attempt.server else { return }
-        do {
-            let action = try access.complete(attempt, outcome, live: store.server(id: server.id), codes: codes)
-            guard showing(attempt), window.attachedSheet == nil, let live = store.server(id: server.id) else { return }
-            switch action {
-            case .none: break
-            case .edit: edit(live)
-            case .ask:
-                let alert = NSAlert()
-                alert.messageText = Strings.saveAccess
-                alert.informativeText = HostAddress.displayText(live.address)
-                alert.addButton(withTitle: Strings.save)
-                alert.addButton(withTitle: Strings.skipSave)
-                present(alert) { [weak self] response in
-                    guard response == .alertFirstButtonReturn, let self, self.showing(attempt) else { return }
-                    do {
-                        guard try self.access.valid(attempt, live: self.store.server(id: server.id), codes: self.codes) else { return }
-                        try self.writeAccess(AccessCode(attempt.token), for: server)
-                    } catch { self.tell(error.localizedDescription) }
-                }
+        let action = access.complete(attempt, outcome, live: store.server(id: server.id), codes: codes)
+        guard showing(attempt), window.attachedSheet == nil, let live = store.server(id: server.id) else { return }
+        switch action {
+        case .none: break
+        case .edit: openEditor(ServerEditor(server: live), afterDenial: true)
+        case .ask:
+            let alert = NSAlert()
+            alert.messageText = Strings.saveAccess
+            alert.informativeText = HostAddress.displayText(live.address)
+            alert.addButton(withTitle: Strings.save)
+            alert.addButton(withTitle: Strings.skipSave)
+            present(alert) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self, self.showing(attempt) else { return }
+                do {
+                    guard try self.access.valid(attempt, live: self.store.server(id: server.id), codes: self.codes) else { return }
+                    try self.writeAccess(AccessCode(attempt.token), for: server)
+                } catch { self.access.storageFailed(server) }
             }
-        } catch { if showing(attempt) { tell(error.localizedDescription) } }
+        }
     }
 }

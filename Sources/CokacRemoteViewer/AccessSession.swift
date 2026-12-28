@@ -16,15 +16,12 @@ extension RemoteSession {
         accessFlow.use = .manual
         code = nil
         guard let server = owner.loginServer(self) else { return "" }
-        do {
-            guard let attempt = try owner.access.begin(sessionID: id, document: document, server: server,
-                                                       kind: kind, manual: token, codes: owner.codes) else { return false }
-            manualLogins[attempt.id] = attempt
-            return attempt.id.uuidString
-        } catch {
-            owner.tell(error.localizedDescription)
-            return false // 등록 서버의 미결 기록을 보장할 수 없으면 전송하지 않는다.
-        }
+        // 빈 번호면 호스트가 그대로 전송하고 결과를 저장소에 돌려주지 않는다.
+        guard let attempt = owner.access.begin(sessionID: id, document: document, server: server,
+                                               kind: kind, manual: token, codes: owner.codes),
+              attempt.server != nil else { return "" }
+        manualLogins[attempt.id] = attempt
+        return attempt.id.uuidString
     }
 
     func prepareLogin() {
@@ -34,15 +31,19 @@ extension RemoteSession {
               let name = state?["kind"] as? String, let kind = AccessFormKind(rawValue: name) else { return }
         // 저장 값이 없으면 첫 키 입력을 막지 않는다. 예약 뒤 실제 레코드를 다시 확인한다.
         if code == nil {
+            guard let owner, let server = owner.loginServer(self), !owner.access.isPaused(server) else {
+                loginSerial = serial
+                return
+            }
             do {
-                guard let owner, let server = owner.loginServer(self), let record = try owner.codes.get(server),
+                guard let record = try owner.codes.get(server),
                       !record.rejected, record.pending == nil, kind.submitted(record.code) != nil else {
                     loginSerial = serial
                     return
                 }
             } catch {
                 loginSerial = serial
-                owner?.tell(error.localizedDescription)
+                owner.access.storageFailed(server, pause: false)
                 return
             }
         }
@@ -60,16 +61,11 @@ extension RemoteSession {
                 return
             }
             self.loginSerial = serial
-            do {
-                guard let attempt = try owner.access.begin(sessionID: self.id, document: document, server: owner.loginServer(self),
-                                                           kind: kind, link: self.code, codes: owner.codes) else {
-                    return self.releaseLogin(ticket, .unsent)
-                }
-                self.sendLogin(owner, attempt, ticket: ticket, kind: kind)
-            } catch {
-                self.releaseLogin(ticket, .unsent)
-                owner.tell(error.localizedDescription)
+            guard let attempt = owner.access.begin(sessionID: self.id, document: document, server: owner.loginServer(self),
+                                                   kind: kind, link: self.code, codes: owner.codes) else {
+                return self.releaseLogin(ticket, .unsent)
             }
+            self.sendLogin(owner, attempt, ticket: ticket, kind: kind)
         }
     }
 

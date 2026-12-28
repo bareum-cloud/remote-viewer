@@ -41,9 +41,21 @@ extension ViewerController {
             catch { keyMayRemain = true }
         } else if let next {
             do {
-                if logout, let old { try update(old, nil) }
-                if case let .replace(value) = change { try update(next, AccessCode(value)) }
+                var wroteCode = false
+                if logout, let old {
+                    try update(old, nil)
+                    wroteCode = old.accessAccount == next.accessAccount
+                }
+                if case let .replace(value) = change {
+                    try update(next, AccessCode(value))
+                    wroteCode = true
+                } else if !logout, access.isPaused(next), let record = try codes.get(next) {
+                    // 같은 값도 쓰기를 확인하되 거절과 미결은 그대로 둔다.
+                    try writeAccess(record, for: next)
+                    wroteCode = true
+                }
                 try store.save(next)
+                if wroteCode { access.savedInEditor(next) }
             } catch {
                 for (server, before) in undo.reversed() { try writeAccess(before, for: server) }
                 throw error
