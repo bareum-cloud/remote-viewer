@@ -64,7 +64,7 @@ private final class HelpPreview: NSObject, WKNavigationDelegate {
         window.appearance = NSAppearance(named: appearance)
         window.contentView = webView
         window.center()
-        window.orderFrontRegardless()
+        // 웹 화면은 창을 화면에 올리지 않고 그린다.
         webView.navigationDelegate = self
         webView.load(URLRequest(url: URL(string: "viewer-preview://host/index.html")!))
     }
