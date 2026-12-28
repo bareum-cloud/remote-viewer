@@ -1169,3 +1169,69 @@ extension ConnectionTests {
         }
     }
 }
+
+extension ConnectionTests {
+    func testExternalScreenRequiresNativeClickBeforeKeysPasteAndCaps() throws {
+        connectWithCode()
+        viewer.disconnect()
+        wait("앞 연결 종료") { self.viewer.leaving.isEmpty }
+        let saved = try register()
+        var target = try ConnectionTarget(server: saved)
+        target.requiresScreenClick = true
+        viewer.connect(target)
+        wait("원격 화면") { self.viewer.current?.remoteShowing == true && self.capture.capsLockAvailable }
+        let session = try XCTUnwrap(viewer.current)
+        let page = session.webView
+        focus()
+        var pasteCount = 0
+        capture.onNativePaste = { pasteCount += 1 }
+        func typeKeys() {
+            capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [])
+            capture.process(.keyUp(keyCode: 0), flags: [])
+            capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock], timestamp: 1)
+            capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [], timestamp: 1.1)
+            capture.process(.flagsChanged(keyCode: 55), flags: [.command])
+            capture.process(.keyDown(keyCode: 9, isRepeat: false), flags: [.command])
+            capture.process(.keyUp(keyCode: 9), flags: [.command])
+            capture.process(.flagsChanged(keyCode: 55), flags: [])
+        }
+        XCTAssertFalse(capture.armed)
+        XCTAssertFalse(capture.remoteInFront)
+        XCTAssertNil(session.localClipboardText())
+        typeKeys()
+        viewer.forward("keys.push('unexpected')", release: false)
+        viewer.forward("keys.push('unexpected')", release: true)
+        viewer.pasteFromLocalClipboard()
+        let events = """
+        window.addEventListener('paste', () => keys.push('paste'));
+        $('stage').click();
+        $('stage').dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, code:'KeyA'}));
+        $('stage').dispatchEvent(new Event('paste', {bubbles:true}));
+        keys.length
+        """
+        XCTAssertEqual(js(events, in: page) as? Int, 0)
+        XCTAssertEqual(pasteCount, 0)
+        XCTAssertFalse(capture.capsLockOn)
+        XCTAssertFalse(host.requests.contains { $0.path == "/api/key" })
+        viewer.showList()
+        viewer.connect(server: saved)
+        XCTAssertFalse(capture.armed)
+        let shield = try XCTUnwrap(viewer.window.contentView?.subviews.compactMap { $0 as? BareumClickShield }.first)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 50, y: 50),
+            modifierFlags: [], timestamp: 2, windowNumber: viewer.window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1))
+        shield.mouseDown(with: click)
+        wait("조작 시작") { self.capture.armed }
+        XCTAssertNil(shield.superview)
+        typeKeys()
+        XCTAssertEqual(pasteCount, 1)
+        XCTAssertTrue((js("keys.length", in: page) as? Int ?? 0) > 0)
+        viewer.reload()
+        wait("다시 연결") { self.viewer.current?.remoteShowing == true }
+        XCTAssertFalse(capture.armed)
+        viewer.disconnect()
+        viewer.connect(server: saved)
+        wait("목록에서 연결") { self.viewer.current?.remoteShowing == true }
+        XCTAssertTrue(capture.armed)
+    }
+}

@@ -25,6 +25,7 @@ enum Strings {
     static let openSettings = text("시스템 설정 열기", "Open System Settings")
     static let cancel = text("취소", "Cancel")
     static let allowAccessibility = text("손쉬운 사용 권한 허용…", "Allow Accessibility…")
+    static let clickToControl = text("화면을 누르면 조작을 시작합니다", "Click the screen to start controlling the remote computer.") // Bareum
     static let connect = text("연결", "Connect")
     static let disconnect = text("연결 끊기", "Disconnect")
     static let showServers = text("서버 목록 보기", "Show Server List")

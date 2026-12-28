@@ -47,3 +47,72 @@ final class BareumOpenInbox {
         }
     }
 }
+
+/// 원격 화면을 덮는 동안 첫 클릭은 이 앱만 받는다. 웹 페이지가 만든 클릭은 여기까지 오지 않는다.
+final class BareumClickShield: NSView {
+    weak var session: RemoteSession?
+    private(set) var locked = true
+    override var acceptsFirstResponder: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        autoresizingMask = [.width, .height]
+        let message = NSTextField(labelWithString: Strings.clickToControl)
+        message.font = .systemFont(ofSize: 15, weight: .semibold)
+        message.textColor = .white
+        let box = NSStackView(views: [message])
+        box.edgeInsets = NSEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)
+        box.wantsLayer = true
+        box.layer?.cornerRadius = 9
+        box.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.8).cgColor
+        box.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(box)
+        NSLayoutConstraint.activate([
+            box.centerXAnchor.constraint(equalTo: centerXAnchor),
+            box.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor, constant: 16),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) 는 쓰지 않는다") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+
+    func update(visible: Bool) {
+        guard visible, locked, let session, session.pageArrived, session.remoteShowing,
+              let content = session.webView.superview else {
+            removeFromSuperview()
+            return
+        }
+        if superview == nil {
+            frame = content.bounds
+            content.addSubview(self, positioned: .above, relativeTo: nil)
+            window?.makeFirstResponder(self)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard locked, let session, session.remoteShowing, let window, window.attachedSheet == nil,
+              window === session.webView.window, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        session.webView.evaluateJavaScript("window.bareumEnableInput()", in: nil, in: .defaultClient) { [weak self] result in
+            guard let self, self.locked, self.window != nil, case .success = result else { return }
+            self.locked = false
+            self.session?.didClickScreen()
+        }
+    }
+
+    // 로그인에서 영상으로 바뀌는 순간에도 WebKit이 먼저 받은 키와 붙여넣기가 페이지로 새지 않게 한다.
+    static let script = """
+    (() => {
+      const events = ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'paste'];
+      function stop(e) {
+        if (e.target === document.getElementById('authToken') &&
+            document.getElementById('authForm')?.hidden === false &&
+            document.getElementById('connection')?.hidden === false) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      events.forEach(name => window.addEventListener(name, stop, true));
+      window.bareumEnableInput = () => events.forEach(name => window.removeEventListener(name, stop, true));
+    })();
+    """
+}

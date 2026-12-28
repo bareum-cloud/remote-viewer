@@ -166,6 +166,11 @@ final class ScreenTests: XCTestCase {
                     .write(to: folder.appendingPathComponent("\(file)-\(suffix).png"))
             }
 
+            let preview = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
+                                   styleMask: [.borderless], backing: .buffered, defer: false)
+            preview.contentView = BareumClickShield(frame: preview.contentView!.bounds)
+            try shoot(preview, "open")
+
             let (full, fullWindow) = list(servers, recent: recent)
             _ = full.preferredFocus
             try shoot(fullWindow, "list")

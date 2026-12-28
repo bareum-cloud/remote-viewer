@@ -9,6 +9,7 @@ struct ConnectionTarget {
     var name: String
     var languageKey: LanguageKey
     var keepCodeForRetry = true
+    var requiresScreenClick = false // Bareum
 
     init(server: Server) throws {
         guard let address = HostAddress.parse(server.address) else { throw BadAddress() }
@@ -43,6 +44,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let id: Int
     let origin: URL
     let webView: WKWebView
+    let clickShield: BareumClickShield? // Bareum
+    var waitingForClick: Bool { clickShield?.locked == true } // Bareum
     private(set) var remoteShowing = false
     private(set) var inputGeneration = 0
     private let capsHost = BareumCapsHost() // Bareum
@@ -66,6 +69,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     init(id: Int, target: ConnectionTarget, owner: ViewerController, capture: KeyCapture,
          dataStore: WKWebsiteDataStore, frame: NSRect) {
+        clickShield = target.requiresScreenClick ? BareumClickShield(frame: frame) : nil // Bareum
         serverID = target.serverID // Bareum
         self.id = id
         origin = target.origin
@@ -86,6 +90,11 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         let bridge = PageBridge(owner: self)
         let content = config.userContentController
+        if let clickShield { // Bareum
+            clickShield.session = self
+            content.addUserScript(WKUserScript(source: BareumClickShield.script, injectionTime: .atDocumentStart,
+                                               forMainFrameOnly: true, in: .defaultClient))
+        }
         AccessLogin.install(content, bridge: bridge) // Bareum
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
@@ -129,16 +138,23 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// 키 뗌을 같은 입력 채널의 복구까지만 보관한다.
     func releaseKeys(_ scripts: [String]) {
-        guard !scripts.isEmpty else { return }
+        guard !waitingForClick, !scripts.isEmpty else { return }
         evaluate("window.trvInput?.release(\(inputGeneration), function () {\n\(scripts.joined(separator: "\n"))\n});")
     }
 
     func forwardKey(_ script: String, release: Bool) {
+        guard !waitingForClick else { return } // Bareum
         if release {
             releaseKeys([script])
         } else {
             evaluate("if (window.trvInput?.generation() === \(inputGeneration) && window.trvPictureReady?.()) { \(script) }")
         }
+    }
+
+    func didClickScreen() { // Bareum
+        guard isCurrent, let owner, owner.screenVisible, remoteShowing else { return }
+        owner.sessionChanged(self)
+        webView.window?.makeFirstResponder(webView)
     }
 
     func takeRetryCode() -> String? {
@@ -169,7 +185,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         content.removeAllUserScripts()
         webView.uiDelegate = nil
 
-        let farewell = (scripts + [PageBridge.blurLoginScript + ";"]).joined(separator: "\n")
+        clickShield?.removeFromSuperview() // Bareum
+        let farewell = ((waitingForClick ? [] : scripts) + [PageBridge.blurLoginScript + ";"]).joined(separator: "\n")
         let prepare = farewell + """
 
         if (location.origin !== new URL(expected).origin) return null;
@@ -322,7 +339,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// length is logged, never the text. Nil while the remote screen is not in front: what
     /// is copied in other apps while the viewer is in the background stays on this Mac.
     func localClipboardText() -> String? {
-        guard isCurrent, capture.remoteInFront else {
+        guard isCurrent, !waitingForClick, capture.remoteInFront else {
             Log.write("clipboard read by page: refused, remote screen not in front")
             return nil
         }
@@ -418,6 +435,9 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard isCurrent else { return }
+        if clickShield != nil && !waitingForClick { // Bareum
+            webView.evaluateJavaScript("window.bareumEnableInput()", in: nil, in: .defaultClient, completionHandler: nil)
+        }
         pageArrived = true
         owner?.sessionChanged(self)
     }

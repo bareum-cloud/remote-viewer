@@ -12,7 +12,11 @@ extension ViewerController {
                session.origin.absoluteString == next.address {
                 editor.afterSave = { [weak self, weak session] in
                     guard let self, let session, session === self.current, session.loginShowing else { return }
-                    self.attempt { self.connect(try ConnectionTarget(server: next), fresh: true) }
+                    self.attempt {
+                        var target = try ConnectionTarget(server: next)
+                        target.requiresScreenClick = session.waitingForClick // Bareum
+                        self.connect(target, fresh: true)
+                    }
                 }
             }
         }

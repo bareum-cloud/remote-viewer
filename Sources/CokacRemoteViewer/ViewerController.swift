@@ -174,6 +174,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         cover.isHidden = !waiting
         cover.show(name: target?.name ?? "")
         current?.webView.isHidden = !screenVisible || waiting
+        current?.clickShield?.update(visible: screenVisible) // Bareum
         toolbar.toolbar.isVisible = current != nil
         toolbar.show(servers: store.servers, current: current?.origin.absoluteString, name: target?.name ?? "")
         list.showOpenConnection(current == nil ? nil : target?.name)
@@ -353,7 +354,9 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         guard let current else { return }
         screenVisible = true
         refresh()
-        window.makeFirstResponder(current.pageArrived ? current.webView : nil)
+        if current.clickShield?.superview == nil { // Bareum
+            window.makeFirstResponder(current.pageArrived ? current.webView : nil)
+        }
         capture.openScreen()
         if current.loginShowing { current.focusLoginField() }
     }
@@ -363,8 +366,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func sessionChanged(_ session: RemoteSession) {
         let arrived = session.pageArrived && session.webView.isHidden && screenVisible
         refresh()
-        if arrived { window.makeFirstResponder(session.webView) }
-        capture.setRemoteShowing(session.pageArrived && session.remoteShowing)
+        if arrived && !session.waitingForClick { window.makeFirstResponder(session.webView) }
+        capture.setRemoteShowing(session.pageArrived && session.remoteShowing && !session.waitingForClick) // Bareum
     }
 
     /// 한 번이라도 열린 주소만 최근 접속에 남긴다. 잘못 친 주소는 남지 않는다.
@@ -414,7 +417,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     /// Performs a real paste in the page so the viewer receives a native `paste` event
     /// with this Mac's clipboard (its Cmd+V clipboard sync waits for that event).
     func pasteFromLocalClipboard() {
-        guard screenVisible, let webView = current?.webView else { return }
+        guard screenVisible, let current, !current.waitingForClick else { return } // Bareum
+        let webView = current.webView
         let responder = window.firstResponder as? NSView
         if responder == nil || !responder!.isDescendant(of: webView) {
             window.makeFirstResponder(webView)
