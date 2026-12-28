@@ -16,6 +16,8 @@ Modifications
   Copyright (C) 2026 Bareum Cloud (바름클라우드)
   Modified on 23 December 2026, starting with version 1.1.0.
   CHANGELOG.md lists what was changed and when.
+  ORIGIN.md lists the sources, commits and changed files:
+  https://github.com/bareum-cloud/remote-viewer/blob/main/ORIGIN.md
 
 License
   Both the original and the modifications are licensed under the

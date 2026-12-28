@@ -202,7 +202,7 @@ VPN 안에서만 쓰세요.
 - 앱은 한 번에 하나만 실행됩니다.
 - 앱 이름 · 아이콘 · 식별자 · 자료 폴더를 cokactail-viewer와 나누었습니다.
 
-전체 목록은 [CHANGELOG.ko.md](CHANGELOG.ko.md)([영어](CHANGELOG.md)), 저작권 표시는 [NOTICE](NOTICE)에 있습니다.
+전체 목록은 [CHANGELOG.ko.md](CHANGELOG.ko.md)([영어](CHANGELOG.md)), 정확한 출처와 커밋, 고친 파일은 [ORIGIN.ko.md](ORIGIN.ko.md), 저작권 표시는 [NOTICE](NOTICE)에 있습니다.
 
 ## 이름
 

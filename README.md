@@ -216,7 +216,8 @@ Bareum Cloud (바름클라우드) has modified it since **23 December 2026**. Th
 - Only one copy of the app runs at a time.
 - The app has its own name, icon, bundle identifier and data folder.
 
-[CHANGELOG.md](CHANGELOG.md) ([한국어](CHANGELOG.ko.md)) has the full list and [NOTICE](NOTICE) the copyright notices.
+[CHANGELOG.md](CHANGELOG.md) ([한국어](CHANGELOG.ko.md)) has the full list, [ORIGIN.md](ORIGIN.md) the exact
+sources, commits and changed files, and [NOTICE](NOTICE) the copyright notices.
 
 ## Names
 
