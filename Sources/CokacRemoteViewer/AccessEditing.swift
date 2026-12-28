@@ -14,7 +14,7 @@ extension ViewerController {
                     guard let self, let session, session === self.current, session.loginShowing else { return }
                     self.attempt {
                         var target = try ConnectionTarget(server: next)
-                        target.requiresScreenClick = session.waitingForClick // Bareum
+                        target.requiresScreenClick = session.requiresScreenClick // Bareum
                         self.connect(target, fresh: true)
                     }
                 }

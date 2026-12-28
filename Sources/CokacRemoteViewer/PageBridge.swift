@@ -52,14 +52,15 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
         var viewer = document.getElementById('viewer');
         var connection = document.getElementById('connection');
         var auth = document.getElementById('authForm');
-        var login = shown(connection) && shown(auth);
+        var connectionShowing = shown(connection); // Bareum
+        var login = connectionShowing && shown(auth);
         var connected = shown(viewer) && connection?.hidden === true;
         var remote = pictureReady();
         var generation = window.trvInput?.generation() ?? 0;
-        var state = remote + ':' + login + ':' + connected + ':' + generation;
+        var state = remote + ':' + login + ':' + connected + ':' + connectionShowing + ':' + generation;
         if (state === last) return;
         last = state;
-        try { window.webkit.messageHandlers.trvState.postMessage({ remote, login, connected, generation }); } catch (e) {}
+        try { window.webkit.messageHandlers.trvState.postMessage({ remote, login, connected, connectionShowing, generation }); } catch (e) {}
       }
       window.addEventListener('trv-input-state', report);
       ['loadeddata', 'playing', 'pause', 'emptied', 'resize', 'error'].forEach(function (name) {

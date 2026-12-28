@@ -80,8 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshCaptureUI()
         openInbox.ready { [weak self] request in // Bareum
             guard let self, !self.terminationPending, self.waitingTarget == nil else { return }
-            self.bringViewerToFront()
-            self.viewer?.open(request)
+            self.viewer?.open(request, bringToFront: self.bringViewerToFront)
         }
     }
 

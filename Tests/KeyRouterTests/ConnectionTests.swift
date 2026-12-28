@@ -1173,17 +1173,9 @@ extension ConnectionTests {
 
 extension ConnectionTests {
     func testExternalScreenRequiresNativeClickBeforeKeysPasteAndCaps() throws {
-        connectWithCode()
-        viewer.disconnect()
-        wait("앞 연결 종료") { self.viewer.leaving.isEmpty }
-        let saved = try register()
-        var target = try ConnectionTarget(server: saved)
-        target.requiresScreenClick = true
-        viewer.connect(target)
-        wait("원격 화면") { self.viewer.current?.remoteShowing == true && self.capture.capsLockAvailable }
-        let session = try XCTUnwrap(viewer.current)
+        let session = try externalSession()
+        let saved = try XCTUnwrap(viewer.store.server(address: session.origin.absoluteString))
         let page = session.webView
-        focus()
         var pasteCount = 0
         capture.onNativePaste = { pasteCount += 1 }
         func typeKeys() {
@@ -1218,10 +1210,7 @@ extension ConnectionTests {
         viewer.connect(server: saved)
         XCTAssertFalse(capture.armed)
         let shield = try XCTUnwrap(viewer.window.contentView?.subviews.compactMap { $0 as? BareumClickShield }.first)
-        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 50, y: 50),
-            modifierFlags: [], timestamp: 2, windowNumber: viewer.window.windowNumber, context: nil,
-            eventNumber: 1, clickCount: 1, pressure: 1))
-        shield.mouseDown(with: click)
+        try clickScreen()
         wait("조작 시작") { self.capture.armed }
         XCTAssertNil(shield.superview)
         typeKeys()
@@ -1242,6 +1231,64 @@ extension ConnectionTests {
         let scheme = "bareum-remote-viewer"
         let url = try XCTUnwrap(URL(string: "\(scheme)://connect?address=desk.example.ts.net:7453"))
         return try XCTUnwrap(BareumOpenRequest(url: url, scheme: scheme))
+    }
+
+    private func openFromBackground(_ request: BareumOpenRequest) {
+        capture.setAppActive(false)
+        var activated = false
+        viewer.open(request) {
+            activated = true
+            capture.setAppActive(true)
+            focus()
+            XCTAssertFalse(capture.armed)
+            XCTAssertFalse(capture.remoteInFront)
+            XCTAssertNil(viewer.current?.localClipboardText())
+            XCTAssertFalse(capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: []))
+            capture.process(.keyUp(keyCode: 0), flags: [])
+            XCTAssertFalse(capture.process(.media(nxKey: 4, down: true, isRepeat: false), flags: [.capsLock]))
+            capture.process(.media(nxKey: 4, down: false, isRepeat: false), flags: [])
+            viewer.forward("keys.push('unexpected')", release: false)
+            viewer.pasteFromLocalClipboard()
+        }
+        XCTAssertTrue(activated)
+    }
+
+    func testSameServerFromBackgroundRestoresWithoutSwitching() throws {
+        let request = try openRequest()
+        // 실제 주소로 나가지 않도록 첫 연결의 검사를 붙잡고, 화면 준비 보고만 대신 보낸다.
+        let first = DispatchSemaphore(value: 1)
+        let checking = expectation(description: "직접 연결 검사")
+        let resume = DispatchSemaphore(value: 0)
+        viewer = makeViewer(isThisMac: { _ in
+            if first.wait(timeout: .now()) == .success {
+                defer { first.signal() }
+                checking.fulfill()
+                resume.wait()
+                return true
+            }
+            return false
+        })
+        defer {
+            viewer.disconnect()
+            resume.signal()
+        }
+        viewer.connect(text: request.origin.absoluteString)
+        wait(for: [checking], timeout: 3)
+        let original = try XCTUnwrap(viewer.current)
+        original.webView(original.webView, didCommit: nil)
+        original.receive(PageBridge.stateHandler, ["remote": true, "connected": true])
+        focus()
+        XCTAssertTrue(capture.armed)
+        var forwards = 0
+        capture.onForward = { _, _ in forwards += 1 }
+        openFromBackground(request)
+        XCTAssertEqual(forwards, 0)
+        wait("같은 연결 입력 복구") { self.capture.armed }
+        XCTAssertNil(viewer.window.attachedSheet)
+        XCTAssertTrue(viewer.current === original)
+        capture.process(.keyDown(keyCode: 0, isRepeat: false), flags: [])
+        capture.process(.keyUp(keyCode: 0), flags: [])
+        XCTAssertEqual(forwards, 2)
     }
 
     func testExternalSavedUsesOnlySavedIdentityAndUnsavedCanCancel() throws {
@@ -1275,9 +1322,11 @@ extension ConnectionTests {
         var attempts = 0
         viewer.mayConnect = { _ in attempts += 1; return false }
         for response in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
-            viewer.open(request)
+            openFromBackground(request)
             wait("연결 전환 확인") { self.viewer.window.attachedSheet != nil }
             XCTAssertTrue(viewer.current === original)
+            XCTAssertEqual(js("keys.length", in: original.webView) as? Int, 0)
+            XCTAssertEqual(try pageInputs(original), 0)
             XCTAssertEqual(attempts, 0)
             viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: response)
             wait("전환 응답 처리") { self.viewer.window.attachedSheet == nil && self.capture.armed }
@@ -1292,12 +1341,241 @@ extension ConnectionTests {
         let original = try XCTUnwrap(viewer.current)
         var attempts = 0
         viewer.mayConnect = { _ in attempts += 1; return false }
-        viewer.open(try openRequest())
+        openFromBackground(try openRequest())
         wait("자기 자신 거절 안내") { self.viewer.window.attachedSheet != nil }
+        XCTAssertEqual(js("keys.length", in: original.webView) as? Int, 0)
+        XCTAssertEqual(try pageInputs(original), 0)
         viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertSecondButtonReturn)
         wait("안내 닫기") { self.capture.armed }
         XCTAssertTrue(viewer.current === original)
         XCTAssertEqual(attempts, 0)
         XCTAssertTrue(deleted.isEmpty)
+    }
+}
+
+extension ConnectionTests {
+    private func externalSession() throws -> RemoteSession {
+        connectWithCode()
+        viewer.disconnect()
+        wait("앞 연결 종료") { self.viewer.leaving.isEmpty }
+        var target = try ConnectionTarget(server: register())
+        target.requiresScreenClick = true
+        viewer.connect(target)
+        wait("원격 화면") { self.viewer.current?.remoteShowing == true && self.capture.capsLockAvailable }
+        focus()
+        return try XCTUnwrap(viewer.current)
+    }
+
+    // 호스트는 화면뿐 아니라 창 전체에서도 이동과 붙여넣기를 받는다.
+    private func pageInputs(_ session: RemoteSession) throws -> Int {
+        let script = """
+        (() => {
+          const names = ['mousemove','mousedown','mouseup','wheel','contextmenu','auxclick',
+                         'pointerdown','pointermove','pointerup','touchstart','touchmove','touchend',
+                         'gesturestart','gesturechange','gestureend','paste','keydown','keyup','click'];
+          let count = 0;
+          const record = () => ++count;
+          const button = document.createElement('button');
+          button.id = 'pasteButton';
+          document.body.append(button);
+          for (const name of names) {
+            window.addEventListener(name, record);
+            const target = name === 'click' ? button : $('stage');
+            const Type = name === 'wheel' ? WheelEvent : name.startsWith('mouse') ? MouseEvent :
+                         name.startsWith('key') ? KeyboardEvent : name.startsWith('pointer') ? PointerEvent : Event;
+            target.dispatchEvent(new Type(name, {bubbles:true, cancelable:true, deltaY:12, clientX:10, code:'KeyA'}));
+            window.removeEventListener(name, record);
+          }
+          button.remove();
+          return count;
+        })()
+        """
+        return try XCTUnwrap(js(script, in: session.webView) as? Int)
+    }
+
+    func testExternalPointerStaysBlockedAcrossPauseAndReconnect() throws {
+        let session = try externalSession()
+        let page = session.webView
+        XCTAssertEqual(try pageInputs(session), 0)
+        for (stop, start) in [
+            ("$('screen').readyState=0; $('screen').dispatchEvent(new Event('pause'))",
+             "$('screen').readyState=2; $('screen').dispatchEvent(new Event('playing'))"),
+            ("transport('disconnected','open')", "transport('connected','open')")
+        ] {
+            _ = js(stop, in: page)
+            wait("영상 정지") { !session.remoteShowing }
+            XCTAssertNil(session.clickShield?.superview)
+            try clickScreen()
+            XCTAssertFalse(session.canSendInput)
+            XCTAssertEqual(try pageInputs(session), 0)
+            _ = js(start, in: page)
+            wait("영상 복구") { session.remoteShowing }
+            XCTAssertEqual(try pageInputs(session), 0)
+            XCTAssertFalse(capture.armed)
+        }
+    }
+
+    func testExternalFormAndReconnectRemainLocalWhileWaitingForClick() throws {
+        var target = try ConnectionTarget(server: register())
+        target.requiresScreenClick = true
+        viewer.connect(target)
+        wait("로그인 양식") { self.viewer.current?.loginShowing == true }
+        let session = try XCTUnwrap(viewer.current)
+        let page = session.webView
+        XCTAssertEqual(js("""
+        (() => {
+          const button = document.createElement('button');
+          $('connection').append(button);
+          let count = 0;
+          button.onclick = () => ++count;
+          button.click();
+          $('authToken').addEventListener('keydown', () => ++count);
+          $('authToken').dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, code:'KeyA'}));
+          return count;
+        })()
+        """, in: page) as? Int, 2)
+        XCTAssertEqual(try pageInputs(session), 0)
+        XCTAssertFalse(capture.armed)
+    }
+
+    func testCancelPreservesFirstClickWaitAndDropsOverlappingRequests() throws {
+        let session = try externalSession()
+        let request = try openRequest()
+        viewer.open(request)
+        viewer.open(request) { XCTFail("판단 중인 요청에 겹쳤습니다") }
+        wait("전환 확인") { self.viewer.window.attachedSheet != nil }
+        viewer.open(request) { XCTFail("확인 창이 떠 있습니다") }
+        viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        wait("첫 클릭 대기 복구") { session.input == .waiting }
+        XCTAssertEqual(try pageInputs(session), 0)
+        try clickScreen()
+        XCTAssertTrue(capture.armed)
+    }
+
+    func testPendingReloadCannotReplaceNewSession() throws {
+        let original = try externalSession()
+        viewer.open(try openRequest())
+        wait("전환 확인") { self.viewer.window.attachedSheet != nil }
+        original.webViewWebContentProcessDidTerminate(original.webView)
+        viewer.disconnect()
+        viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        viewer.connect(text: host.origin.absoluteString)
+        let replacement = try XCTUnwrap(viewer.current)
+        wait("다른 연결의 화면") { !self.viewer.decidingOpen && self.viewer.current?.remoteShowing == true }
+        XCTAssertTrue(viewer.current === replacement)
+        XCTAssertTrue(capture.armed)
+    }
+
+    func testExternalExitDuringSwitchReloadsOnCancel() throws {
+        let original = try externalSession()
+        try clickScreen()
+        XCTAssertTrue(capture.armed)
+        viewer.open(try openRequest())
+        wait("전환 확인") { self.viewer.window.attachedSheet != nil }
+        original.webViewWebContentProcessDidTerminate(original.webView)
+        XCTAssertTrue(viewer.current === original)
+        viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        wait("취소 뒤 다시 연결", 4) { self.viewer.current !== original && self.viewer.current?.remoteShowing == true }
+        XCTAssertTrue(viewer.current?.input == .waiting)
+        XCTAssertFalse(capture.armed)
+    }
+
+    func testBackgroundConnectionSuspendsBeforeHostCheck() throws {
+        let resume = DispatchSemaphore(value: 0)
+        viewer = makeViewer(isThisMac: { host in
+            if host == "desk.example.ts.net" { resume.wait() }
+            return false
+        })
+        connectWithCode()
+        let original = try XCTUnwrap(viewer.current)
+        openFromBackground(try openRequest())
+        XCTAssertEqual(try pageInputs(original), 0)
+        XCTAssertEqual(js("keys.length", in: original.webView) as? Int, 0)
+        resume.signal()
+        wait("전환 확인") { self.viewer.window.attachedSheet != nil }
+        viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        wait("취소 뒤 복구") { self.capture.armed }
+        XCTAssertTrue(viewer.current === original)
+        XCTAssertEqual(try pageInputs(original), 19)
+    }
+}
+
+private final class TestDownload: NSObject, WKDownloadDelegate {
+    let file: URL
+    var finished = false
+
+    init(file: URL) { self.file = file }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                  suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+        completionHandler(file)
+    }
+
+    func downloadDidFinish(_ download: WKDownload) { finished = true }
+}
+
+extension ConnectionTests {
+    private func clickScreen(_ type: NSEvent.EventType = .leftMouseDown, flags: NSEvent.ModifierFlags = []) throws {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: 50, y: 50),
+            modifierFlags: flags, timestamp: 2, windowNumber: viewer.window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 1, pressure: 1))
+        viewer.window.sendEvent(event)
+    }
+
+    func testExternalFrameMayLoadButCannotReplaceViewer() throws {
+        let child = try FakeHost()
+        defer { child.stop() }
+        let session = try externalSession()
+        try clickScreen()
+        let page = session.webView
+        var links: [URL] = []
+        session.openLink = { links.append($0) }
+        let url = child.origin.appendingPathComponent("frame").absoluteString
+        _ = js("""
+        window.addEventListener('message', e => window.report = e.data);
+        const frame = document.createElement('iframe');
+        frame.src = '\(url)';
+        document.body.append(frame);
+        """, in: page)
+        wait("하위 틀 로드", 3) { self.js("window.report", in: page) as? String == "ready" }
+        _ = js("location.assign('\(url)')", in: page)
+        _ = js("frames[0].postMessage('check','*')", in: page)
+        wait("본문 유지", 3) { self.js("window.report", in: page) as? String == "empty" }
+        XCTAssertEqual(child.requests.map(\.path), ["/frame"])
+        XCTAssertEqual(page.url, session.origin)
+        XCTAssertTrue(links.isEmpty)
+    }
+
+    func testExternalClickEnablesBlobDownloadAndExternalLinksOnlyOutsideViewer() throws {
+        let session = try externalSession()
+        let page = session.webView
+        let download = TestDownload(file: folder.appendingPathComponent("received.txt"))
+        session.downloadSaver = download
+        var links: [URL] = []
+        session.openLink = { links.append($0) }
+        try clickScreen(.rightMouseDown)
+        try clickScreen(flags: .control)
+        XCTAssertFalse(session.canSendInput)
+        try clickScreen()
+        XCTAssertTrue(session.canSendInput)
+        XCTAssertEqual(try pageInputs(session), 19)
+        _ = js("""
+        const link = document.createElement('a');
+        link.download = 'received.txt';
+        link.href = URL.createObjectURL(new Blob(['viewer'], {type:'text/plain'}));
+        document.body.append(link);
+        link.click();
+        """, in: page)
+        wait("blob 내려받기", 4) { download.finished }
+        XCTAssertEqual(try Data(contentsOf: download.file), Data("viewer".utf8))
+        _ = js("""
+        link.removeAttribute('download');
+        link.href = 'https://other.example.org/';
+        link.click();
+        """, in: page)
+        wait("바깥 링크 전달", 3) { !links.isEmpty }
+        XCTAssertEqual(links.map(\.absoluteString), ["https://other.example.org/"])
+        XCTAssertEqual(page.url, session.origin)
+        XCTAssertTrue(viewer.current === session)
     }
 }

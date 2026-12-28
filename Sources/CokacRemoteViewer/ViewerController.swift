@@ -6,7 +6,7 @@ import WebKit
 /// 연결은 `current` 하나뿐이고 번호(`currentID`)로 가린다. 떠나기 시작하는 순간 번호를 버리므로
 /// 그 뒤에 온 메시지 · 콜백은 모두 무시된다.
 final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
-    let window: NSWindow
+    let window: BareumViewerWindow // Bareum
     let list: ServerListView
     let codes: AccessCodeStore // Bareum
     let store: ServerStore
@@ -24,7 +24,9 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     let dataStore: WKWebsiteDataStore // Bareum
     private var logoutResults: [String: LogoutResult] = [:]
     var cookieCleanup = CookieCleanup()
-    var cleaningAccess = false // Bareum
+    var decidingOpen = false // Bareum
+    private var pendingReloadID: Int?
+    var cleaningAccess = false { didSet { if !cleaningAccess { resumeReload() } } } // Bareum
     var afterAccessCleanup: (() -> Void)? // Bareum
     let isThisMac: (String) -> Bool
     private let requestLocalNetwork: () -> Void
@@ -54,7 +56,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         self.requestLocalNetwork = requestLocalNetwork
         let frame = NSRect(x: 0, y: 0, width: 1280, height: 800)
         list = ServerListView(frame: frame)
-        window = NSWindow(contentRect: frame,
+        window = BareumViewerWindow(contentRect: frame,
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
         super.init()
@@ -234,8 +236,15 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
         if target.requiresScreenClick && !selfChecked { // Bareum
             // 권한 대기, 새로고침, 재시도도 앞 연결을 떠나기 전에 확인한다.
-            checkExternalHost(target.origin) { [weak self] in
-                self?.connect(target, fresh: fresh, selfChecked: true)
+            let previous = currentID
+            checkExternalHost(target.origin) { [weak self] refused in
+                guard let self, !self.quitting, self.currentID == previous else { return }
+                if self.reloadBlocked {
+                    if fresh, self.current?.origin == target.origin { self.pendingReloadID = previous }
+                    return
+                }
+                if refused { self.tell(Strings.selfConnection) }
+                else { self.connect(target, fresh: fresh, selfChecked: true) }
             }
             return
         }
@@ -250,6 +259,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         self.target?.code = nil // 코드는 연결 하나에만 준다.
         recorded = false
         current = session
+        window.session = session // Bareum
         session.webView.autoresizingMask = [.width, .height]
         window.contentView!.addSubview(session.webView)
         capture.languageKey = target.languageKey
@@ -294,8 +304,23 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         markLogoutUnknown(on: HostAddress(origin: session.origin, code: nil).host)
     }
 
+    // 새 요청은 버릴 수 있지만, 기존 세션의 복구는 확인이 끝날 때까지 보관한다.
+    private var reloadBlocked: Bool { decidingOpen || cleaningAccess || window.attachedSheet != nil } // Bareum
+
     func reload() {
-        if let target { connect(target, fresh: true) }
+        pendingReloadID = currentID
+        resumeReload()
+    }
+
+    func resumeReload() {
+        guard !reloadBlocked, let id = pendingReloadID else { return }
+        pendingReloadID = nil
+        if id == currentID, let target { connect(target, fresh: true) }
+    }
+
+    func windowDidEndSheet(_ notification: Notification) {
+        // 시트 응답에서 연결을 바꿀 수 있으므로 응답 처리가 끝난 뒤 다시 본다.
+        DispatchQueue.main.async { [weak self] in self?.resumeReload() }
     }
 
     /// 끊고 서버 목록으로 돌아온다. 앱은 끝나지 않는다.
@@ -311,6 +336,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         guard let session = current else { return }
         let releases = capture.closeScreen()
         current = nil
+        window.session = nil // Bareum
+        pendingReloadID = nil
         target = nil
         screenVisible = false
         capture.setRemoteShowing(false)
@@ -365,7 +392,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         guard let current else { return }
         screenVisible = true
         refresh()
-        if current.clickShield?.superview == nil { // Bareum
+        if current.input != .waiting || !current.remoteShowing { // Bareum
             window.makeFirstResponder(current.pageArrived ? current.webView : nil)
         }
         capture.openScreen()
@@ -377,8 +404,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     func sessionChanged(_ session: RemoteSession) {
         let arrived = session.pageArrived && session.webView.isHidden && screenVisible
         refresh()
-        if arrived && !session.waitingForClick { window.makeFirstResponder(session.webView) }
-        capture.setRemoteShowing(session.pageArrived && session.remoteShowing && !session.waitingForClick) // Bareum
+        if arrived && session.canSendInput { window.makeFirstResponder(session.webView) }
+        capture.setRemoteShowing(session.pageArrived && session.remoteShowing && session.canSendInput) // Bareum
     }
 
     /// 한 번이라도 열린 주소만 최근 접속에 남긴다. 잘못 친 주소는 남지 않는다.
@@ -428,7 +455,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     /// Performs a real paste in the page so the viewer receives a native `paste` event
     /// with this Mac's clipboard (its Cmd+V clipboard sync waits for that event).
     func pasteFromLocalClipboard() {
-        guard screenVisible, let current, !current.waitingForClick else { return } // Bareum
+        guard screenVisible, let current, current.canSendInput else { return } // Bareum
         let webView = current.webView
         let responder = window.firstResponder as? NSView
         if responder == nil || !responder!.isDescendant(of: webView) {
@@ -460,11 +487,14 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         }
     }
 
-    func tell(_ message: String) {
-        guard screenVisible else { return list.showMessage(message) }
+    func tell(_ message: String, done: @escaping () -> Void = {}) { // Bareum
+        guard screenVisible else {
+            list.showMessage(message)
+            return done()
+        }
         let alert = NSAlert()
         alert.messageText = message
-        present(alert) { _ in }
+        present(alert) { _ in done() }
     }
 
     func present(_ alert: NSAlert, done: @escaping (NSApplication.ModalResponse) -> Void) {

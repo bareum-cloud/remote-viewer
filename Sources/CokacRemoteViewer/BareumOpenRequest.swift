@@ -48,10 +48,9 @@ final class BareumOpenInbox {
     }
 }
 
-/// 원격 화면을 덮는 동안 첫 클릭은 이 앱만 받는다. 웹 페이지가 만든 클릭은 여기까지 오지 않는다.
+/// 첫 클릭을 기다린다는 안내만 표시한다. 입력 여부는 세션에서 정한다.
 final class BareumClickShield: NSView {
     weak var session: RemoteSession?
-    private(set) var locked = true
     override var acceptsFirstResponder: Bool { true }
 
     override init(frame: NSRect) {
@@ -78,7 +77,7 @@ final class BareumClickShield: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
 
     func update(visible: Bool) {
-        guard visible, locked, let session, session.pageArrived, session.remoteShowing,
+        guard visible, let session, session.input == .waiting, session.pageArrived, session.remoteShowing,
               let content = session.webView.superview else {
             removeFromSuperview()
             return
@@ -89,30 +88,61 @@ final class BareumClickShield: NSView {
             window?.makeFirstResponder(self)
         }
     }
+}
 
-    override func mouseDown(with event: NSEvent) {
-        guard locked, let session, session.remoteShowing, let window, window.attachedSheet == nil,
-              window === session.webView.window, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
-        session.webView.evaluateJavaScript("window.bareumEnableInput()", in: nil, in: .defaultClient) { [weak self] result in
-            guard let self, self.locked, self.window != nil, case .success = result else { return }
-            self.locked = false
-            self.session?.didClickScreen()
+/// 가림막과 별개로 창에서 웹 화면으로 가는 입력을 막는다. 전체 화면에서도 같은 창을 쓴다.
+final class BareumViewerWindow: NSWindow {
+    weak var session: RemoteSession?
+
+    override func sendEvent(_ event: NSEvent) {
+        guard let session, !session.canSendInput, !session.webView.isHiddenOrHasHiddenAncestor,
+              !(session.input == .waiting && session.connectionShowing) else {
+            return super.sendEvent(event)
         }
+        switch event.type {
+        case .keyDown, .keyUp, .flagsChanged:
+            if let view = firstResponder as? NSView, view.isDescendant(of: session.webView) { return }
+        case .mouseMoved, .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+             .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+             .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel,
+             .gesture, .magnify, .smartMagnify, .rotate, .swipe, .directTouch, .pressure, .tabletPoint:
+            let page = session.webView
+            if page.bounds.contains(page.convert(event.locationInWindow, from: nil)) {
+                // 페이지가 만든 클릭은 앱 창에 오지 않는다. 첫 누름은 WebKit에 넘기지 않는다.
+                if event.type == .leftMouseDown, !event.modifierFlags.contains(.control), attachedSheet == nil {
+                    session.didClickScreen()
+                }
+                return
+            }
+        default: break
+        }
+        super.sendEvent(event)
     }
+}
 
-    // 로그인에서 영상으로 바뀌는 순간에도 WebKit이 먼저 받은 키와 붙여넣기가 페이지로 새지 않게 한다.
+enum BareumInput: String {
+    case enabled, waiting, paused
+
+    // 새 문서는 앱이 현재 상태를 보낼 때까지 닫아 둔다. 로그인과 재접속은 연결 안내 안에서만 받는다.
     static let script = """
     (() => {
-      const events = ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'paste'];
-      function stop(e) {
-        if (e.target === document.getElementById('authToken') &&
-            document.getElementById('authForm')?.hidden === false &&
-            document.getElementById('connection')?.hidden === false) return;
+      let mode = 'paused';
+      const events = [
+        'keydown','keypress','keyup','beforeinput','input','paste','compositionstart','compositionupdate','compositionend',
+        'mousedown','mousemove','mouseup','click','dblclick','auxclick','contextmenu','wheel','mousewheel',
+        'pointerdown','pointermove','pointerup','pointercancel','pointerrawupdate',
+        'touchstart','touchmove','touchend','touchcancel','gesturestart','gesturechange','gestureend',
+        'dragstart','dragenter','dragover','drop'
+      ];
+      function intercept(e) {
+        if (mode === 'enabled') return;
+        const connection = document.getElementById('connection');
+        if (mode === 'waiting' && connection?.hidden === false && e.composedPath().includes(connection)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
       }
-      events.forEach(name => window.addEventListener(name, stop, true));
-      window.bareumEnableInput = () => events.forEach(name => window.removeEventListener(name, stop, true));
+      for (const name of events) window.addEventListener(name, intercept, {capture:true, passive:false});
+      window.bareumSetInput = value => { mode = value; };
     })();
     """
 }
@@ -126,7 +156,7 @@ extension BareumOpenRequest {
         return saved ? .connect : .ask
     }
 
-    // WebKit의 기본 인증서 검증을 유지하고, 이동과 응답 모두 처음 정한 출처에 한정한다.
+    // WebKit의 기본 인증서 검증을 유지하고, 본문 이동과 그 응답은 처음 정한 출처에 한정한다.
     static func allows(_ url: URL?, from origin: URL) -> Bool {
         guard let url, url.user == nil, url.password == nil else { return false }
         return url.scheme == origin.scheme && url.host?.lowercased() == origin.host && url.port == origin.port
@@ -134,32 +164,42 @@ extension BareumOpenRequest {
 }
 
 extension ViewerController {
-    func checkExternalHost(_ origin: URL, then proceed: @escaping () -> Void) {
-        guard !quitting, !cleaningAccess, window.attachedSheet == nil, let host = origin.host else { return }
-        let previous = currentID
+    func checkExternalHost(_ origin: URL, then answer: @escaping (Bool) -> Void) {
         let check = isThisMac
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let refused = check(host)
-            DispatchQueue.main.async {
-                // 이름을 푸는 동안 사용자가 고른 다른 연결을 뒤늦게 바꾸지 않는다.
-                guard let self, !self.quitting, !self.cleaningAccess, self.currentID == previous,
-                      self.window.attachedSheet == nil else { return }
-                if refused { self.tell(Strings.selfConnection) }
-                else { proceed() }
-            }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let refused = origin.host.map(check) ?? true
+            DispatchQueue.main.async { answer(refused) }
         }
     }
 
-    func open(_ request: BareumOpenRequest) {
-        checkExternalHost(request.origin) { [weak self] in
+    func open(_ request: BareumOpenRequest, bringToFront: () -> Void = {}) {
+        guard !quitting, !cleaningAccess, !decidingOpen, window.attachedSheet == nil else { return }
+        decidingOpen = true
+        let previousID = currentID
+        let previousInput = current?.input
+        current?.setInput(.paused)
+        bringToFront()
+
+        // 전환 성공 뒤에는 새 연결의 첫 클릭 대기를 건드리지 않는다.
+        let finish = { [weak self] in
             guard let self else { return }
+            self.decidingOpen = false
+            if self.currentID == previousID, let previousInput { self.current?.setInput(previousInput) }
+            self.resumeReload()
+        }
+        checkExternalHost(request.origin) { [weak self] refused in
+            guard let self, !self.quitting, !self.cleaningAccess, self.currentID == previousID,
+                  self.window.attachedSheet == nil else { return finish() }
+            if refused {
+                self.tell(Strings.selfConnection, done: finish)
+                return
+            }
             let saved = self.store.server(address: request.origin.absoluteString)
             let action = request.action(current: self.current?.origin, connected: self.current?.remoteShowing == true,
                                         saved: saved != nil)
-            guard action != .front else { return }
-            let previous = self.currentID
+            guard action != .front else { return finish() }
             let start = { [weak self] in
-                guard let self, self.currentID == previous else { return }
+                guard let self, self.currentID == previousID else { return }
                 var target = ConnectionTarget(address: HostAddress(origin: request.origin, code: nil))
                 if let saved {
                     target.serverID = saved.id
@@ -169,7 +209,10 @@ extension ViewerController {
                 target.requiresScreenClick = true
                 self.connect(target, fresh: true, selfChecked: true)
             }
-            if action == .connect { return start() }
+            if action == .connect {
+                start()
+                return finish()
+            }
             let alert = NSAlert()
             alert.messageText = action == .switchServer ? Strings.confirmSwitch : Strings.confirmExternal
             alert.informativeText = HostAddress.displayText(request.origin.absoluteString)
@@ -177,6 +220,7 @@ extension ViewerController {
             alert.addButton(withTitle: Strings.connect)
             self.present(alert) { response in
                 if response == .alertSecondButtonReturn { start() }
+                finish()
             }
         }
     }

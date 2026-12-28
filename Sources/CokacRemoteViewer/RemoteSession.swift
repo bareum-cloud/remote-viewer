@@ -45,7 +45,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let origin: URL
     let webView: WKWebView
     let clickShield: BareumClickShield? // Bareum
-    var waitingForClick: Bool { clickShield?.locked == true } // Bareum
+    let requiresScreenClick: Bool // Bareum
+    private(set) var input: BareumInput
+    var canSendInput: Bool { input == .enabled }
+    private(set) var connectionShowing = false
     private(set) var remoteShowing = false
     private(set) var inputGeneration = 0
     private let capsHost = BareumCapsHost() // Bareum
@@ -69,6 +72,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     init(id: Int, target: ConnectionTarget, owner: ViewerController, capture: KeyCapture,
          dataStore: WKWebsiteDataStore, frame: NSRect) {
+        requiresScreenClick = target.requiresScreenClick // Bareum
+        input = target.requiresScreenClick ? .waiting : .enabled
         clickShield = target.requiresScreenClick ? BareumClickShield(frame: frame) : nil // Bareum
         serverID = target.serverID // Bareum
         self.id = id
@@ -90,11 +95,9 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         let bridge = PageBridge(owner: self)
         let content = config.userContentController
-        if let clickShield { // Bareum
-            clickShield.session = self
-            content.addUserScript(WKUserScript(source: BareumClickShield.script, injectionTime: .atDocumentStart,
-                                               forMainFrameOnly: true, in: .defaultClient))
-        }
+        clickShield?.session = self // Bareum
+        content.addUserScript(WKUserScript(source: BareumInput.script, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: true, in: .defaultClient))
         AccessLogin.install(content, bridge: bridge) // Bareum
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
@@ -138,12 +141,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// 키 뗌을 같은 입력 채널의 복구까지만 보관한다.
     func releaseKeys(_ scripts: [String]) {
-        guard !waitingForClick, !scripts.isEmpty else { return }
+        guard canSendInput, !scripts.isEmpty else { return }
         evaluate("window.trvInput?.release(\(inputGeneration), function () {\n\(scripts.joined(separator: "\n"))\n});")
     }
 
     func forwardKey(_ script: String, release: Bool) {
-        guard !waitingForClick else { return } // Bareum
+        guard canSendInput else { return } // Bareum
         if release {
             releaseKeys([script])
         } else {
@@ -151,9 +154,23 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
     }
 
-    func didClickScreen() { // Bareum
-        guard isCurrent, let owner, owner.screenVisible, remoteShowing else { return }
-        owner.sessionChanged(self)
+    // 입력 허용은 세션에서만 바꾼다. 이전 문서의 비동기 응답으로 뒤집지 않는다.
+    func setInput(_ mode: BareumInput) { // Bareum
+        guard isCurrent, mode != input else { return }
+        if canSendInput { releaseKeys(capture.stopRemoteInput()) }
+        input = mode
+        if pageArrived { syncPageInput() }
+        owner?.sessionChanged(self)
+    }
+
+    private func syncPageInput() {
+        webView.evaluateJavaScript("window.bareumSetInput('\(input.rawValue)')", in: nil, in: .defaultClient,
+                                   completionHandler: nil)
+    }
+
+    func didClickScreen() {
+        guard input == .waiting, owner?.screenVisible == true, isCurrent, pageArrived, remoteShowing else { return }
+        setInput(.enabled)
         webView.window?.makeFirstResponder(webView)
     }
 
@@ -186,7 +203,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.uiDelegate = nil
 
         clickShield?.removeFromSuperview() // Bareum
-        let farewell = ((waitingForClick ? [] : scripts) + [PageBridge.blurLoginScript + ";"]).joined(separator: "\n")
+        let farewell = ((canSendInput ? scripts : []) + [PageBridge.blurLoginScript + ";"]).joined(separator: "\n")
         let prepare = farewell + """
 
         if (location.origin !== new URL(expected).origin) return null;
@@ -266,6 +283,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             }
             capsHost.update(self, capture: capture, showing: showing, generation: generation) // Bareum
             inputGeneration = generation
+            connectionShowing = body["connectionShowing"] as? Bool == true // Bareum
             remoteShowing = showing
             loginShowing = body["login"] as? Bool == true
             if body["connected"] as? Bool == true { code = nil } // 쿠키로 들어가 코드가 필요 없었다.
@@ -339,7 +357,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// length is logged, never the text. Nil while the remote screen is not in front: what
     /// is copied in other apps while the viewer is in the background stays on this Mac.
     func localClipboardText() -> String? {
-        guard isCurrent, !waitingForClick, capture.remoteInFront else {
+        guard isCurrent, canSendInput, capture.remoteInFront else {
             Log.write("clipboard read by page: refused, remote screen not in front")
             return nil
         }
@@ -354,6 +372,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     // MARK: - Navigation policy
 
+    var openLink: (URL) -> Void = { _ = NSWorkspace.shared.open($0) } // Bareum
+    var downloadSaver: WKDownloadDelegate = DownloadSaver.shared
+    private var canOpenLinksAndDownloads: Bool { canSendInput && (!requiresScreenClick || pageArrived) }
+
     private static func sameOrigin(_ origin: URL, scheme: String?, host: String?, port: Int?) -> Bool {
         func bare(_ host: String?) -> String? {
             host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
@@ -366,11 +388,12 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     /// Opens a link that leaves the host in the default browser. Web links only: the page
     /// must not be able to start other apps or open local files through their URL schemes.
     private func openExternally(_ url: URL) {
+        guard canOpenLinksAndDownloads else { return } // Bareum
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
             Log.write("external link not opened: scheme=\(url.scheme ?? "none")")
             return
         }
-        _ = NSWorkspace.shared.open(url)
+        openLink(url)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -380,12 +403,17 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(navigationAction.request.url == Self.blank ? .allow : .cancel)
             return
         }
-        if clickShield != nil && !BareumOpenRequest.allows(navigationAction.request.url, from: origin) { // Bareum
-            decisionHandler(.cancel)
+        // 내려받기와 새 창은 현재 문서를 바꾸지 않는다. 처음 여는 주소와 본문 이동만 출처를 확인한다.
+        if navigationAction.shouldPerformDownload { // Bareum
+            decisionHandler(canOpenLinksAndDownloads ? .download : .cancel)
             return
         }
-        if navigationAction.shouldPerformDownload {
-            decisionHandler(.download)
+        if requiresScreenClick, !pageArrived || navigationAction.targetFrame?.isMainFrame == true,
+           !BareumOpenRequest.allows(navigationAction.request.url, from: origin) {
+            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
+                openExternally(url)
+            }
+            decisionHandler(.cancel)
             return
         }
         guard let url = navigationAction.request.url else {
@@ -409,25 +437,26 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if isCurrent, clickShield != nil, !BareumOpenRequest.allows(navigationResponse.response.url, from: origin) { // Bareum
+        let http = navigationResponse.response as? HTTPURLResponse
+        let attachment = http?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment")
+        if attachment == true || !navigationResponse.canShowMIMEType {
+            decisionHandler(canOpenLinksAndDownloads ? .download : .cancel)
+            return
+        }
+        if isCurrent, requiresScreenClick, navigationResponse.isForMainFrame, // Bareum
+           !BareumOpenRequest.allows(navigationResponse.response.url, from: origin) {
             decisionHandler(.cancel)
             return
         }
-        if let http = navigationResponse.response as? HTTPURLResponse,
-           let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
-           disposition.lowercased().hasPrefix("attachment") {
-            decisionHandler(.download)
-            return
-        }
-        decisionHandler(navigationResponse.canShowMIMEType ? .allow : .download)
+        decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        download.delegate = DownloadSaver.shared
+        download.delegate = downloadSaver
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        download.delegate = DownloadSaver.shared
+        download.delegate = downloadSaver
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
@@ -436,6 +465,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         releaseKeys(capture.stopRemoteInput())
         capsHost.reset(capture) // Bareum
         inputGeneration = 0
+        connectionShowing = false // Bareum
         loginShowing = false
         remoteShowing = false
         owner?.sessionChanged(self)
@@ -443,9 +473,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard isCurrent else { return }
-        if clickShield != nil && !waitingForClick { // Bareum
-            webView.evaluateJavaScript("window.bareumEnableInput()", in: nil, in: .defaultClient, completionHandler: nil)
-        }
+        syncPageInput() // Bareum
         pageArrived = true
         owner?.sessionChanged(self)
     }
@@ -465,6 +493,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard isCurrent else { return finishLeaving() }
+        pageArrived = false // Bareum
+        remoteShowing = false
+        loginShowing = false
+        owner?.sessionChanged(self)
         owner?.sessionProcessExited(self)
     }
 
