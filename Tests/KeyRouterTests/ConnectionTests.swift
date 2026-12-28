@@ -1473,6 +1473,7 @@ extension ConnectionTests {
         let replacement = try XCTUnwrap(viewer.current)
         wait("다른 연결의 화면") { !self.viewer.decidingOpen && self.viewer.current?.remoteShowing == true }
         XCTAssertTrue(viewer.current === replacement)
+        focus()
         XCTAssertTrue(capture.armed)
     }
 

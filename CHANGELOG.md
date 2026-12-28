@@ -6,10 +6,12 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
-## Unreleased
+## 1.3.0 (build 21) – 2026-12-29
 
-- Support TailRemote’s six-field sign-in and the earlier single field. Saved codes and codes from connection links stay out of the form.
-- Wait for pending sign-in results when disconnecting. Pause automatic use of a saved code if the result is unknown.
+- Supports the six-field sign-in in Bareum Remote 1.3.0 and TailRemote 2.5.1, as well as earlier single-field pages. Saved codes and codes from connection links stay out of the form.
+- Sends a saved code automatically only once per connection. If the host rejects it or the result is unknown, automatic use is paused, including for links with that same code.
+- Sends codes entered by hand or supplied in a connection link even if the keychain cannot be read or updated.
+- Waits briefly for a pending sign-in result when leaving a connection and records the result if it arrives in time.
 
 ## 1.2.3 (build 20) – 2026-12-29
 

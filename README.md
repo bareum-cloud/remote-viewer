@@ -81,7 +81,8 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-The viewer supports both single-field and six-field sign-in. When the server ID, scheme, host and port match,
+Viewer 1.3.0 supports the six-field sign-in in Bareum Remote 1.3.0 and TailRemote 2.5.1, as well as earlier
+single-field pages. When the server ID, scheme, host and port match,
 it submits the saved code once without displaying it. A link in the top field takes priority.
 If the host rejects a saved code, the editor opens. If sign-in was rejected or the result is unknown,
 the viewer pauses automatic use of that code, including links with the same code. Sign in manually with
@@ -214,12 +215,13 @@ The original is [kstost/cokactail-viewer](https://github.com/kstost/cokactail-vi
 [`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be) (version 1.0.10). The original commit
 history is kept in this repository. The original author does not endorse or support this version.
 
-Bareum Cloud (바름클라우드) has modified it since **23 December 2026**. The main changes up to version 1.2.2:
+Bareum Cloud (바름클라우드) has modified it since **23 December 2026**. The main changes up to version 1.3.0:
 
 - A server list is the start screen, with pinned and recent servers. The app no longer connects on launch.
 - You can disconnect and go back to the list without quitting. Each connection gets a new web view.
 - The keyboard shortcut sent for Korean/English switching is configurable per server.
 - An access code inside an address is separated from it and is not saved with it. It can be saved in the keychain instead.
+- Six-field sign-in works alongside the earlier single-field pages.
 - The list shows whether each server is on.
 - Holding Caps Lock locks uppercase typing on a remote Mac.
 - Bareum Remote's ports are recognised, and Bareum Remote can open a device in this app.

@@ -44,6 +44,7 @@ Versions 1.0.0 to 1.0.10 are cokactail-viewer's own. Ours start at 1.1.0.
 | 1.2.1 | 28 December 2026 | Holding Caps Lock locks uppercase typing on a remote Mac. This Mac's Caps Lock state is put back afterwards |
 | 1.2.2 | 28 December 2026 | Bareum Remote can open a device in this app, with a question first and a click before typing starts. Build 19 fixes the Caps Lock hold |
 | 1.2.3 | 29 December 2026 | Updated public documentation and bundle checks, added signature-checked app replacement, and made the host source link available at sign-in before remote input is enabled |
+| 1.3.0 | 29 December 2026 | Added six-field sign-in support, prevented repeated automatic submissions of a saved code, and handled pending sign-in when leaving a connection |
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
 

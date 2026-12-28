@@ -137,7 +137,7 @@ open "$installed_app"
 sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 ```
 
-`1.2.3` 이상, `signature ok`, 실행 중인 앱 한 줄이 나와야 합니다.
+`1.3.0` 이상, `signature ok`, 실행 중인 앱 한 줄이 나와야 합니다.
 
 ## 7. 사람만 할 수 있는 것
 

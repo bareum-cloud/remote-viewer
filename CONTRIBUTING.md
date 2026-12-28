@@ -35,9 +35,17 @@ node --test Tests/*.test.mjs
 The tests do not start the app. They talk to a fake host on the loopback address, and they leave your shortcuts,
 clipboard and secure input alone.
 
-For the original sign-in pages, set `VIEWER_WEB_ROOT` to a folder with three complete web trees.
-Use TailRemote v2.4.0 in `old/web`, TailRemote v2.5.1 in `new/web`, and Bareum Remote 1.2.2 in
-`bareum/web`. These tests load the host modules in an offscreen WKWebView. The loopback server
+For the original sign-in pages, set `VIEWER_WEB_ROOT` to a folder with four complete web trees.
+Extract `web` with `git archive` from the host repository at these revisions:
+
+| Folder | Host revision | Sign-in fields |
+|---|---|---|
+| `old/web` | TailRemote `v2.4.0` | One |
+| `new/web` | TailRemote `v2.5.1` | Six |
+| `bareum-1.2/web` | Bareum Remote 1.2.3 (`067ddfd`) | One |
+| `bareum/web` | Bareum Remote 1.3.0 | Six |
+
+These tests load the host modules in an offscreen WKWebView. The loopback server
 simulates host responses, and the tests simulate video and input after the offer. Without
 `VIEWER_WEB_ROOT`, tests requiring those pages are skipped.
 

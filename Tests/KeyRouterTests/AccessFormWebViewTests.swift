@@ -17,7 +17,7 @@ final class AccessFormWebViewTests: XCTestCase {
         if let sample {
             guard let root = ProcessInfo.processInfo.environment["VIEWER_WEB_ROOT"] else {
                 host.stop()
-                throw XCTSkip("VIEWER_WEB_ROOT 아래 old, new, bareum의 web 폴더가 필요합니다")
+                throw XCTSkip("VIEWER_WEB_ROOT 아래 old, new, bareum-1.2, bareum의 web 폴더가 필요합니다")
             }
             host.web = URL(fileURLWithPath: root).appendingPathComponent(sample + "/web")
             host.extraScript = """
@@ -79,11 +79,10 @@ final class AccessFormWebViewTests: XCTestCase {
     }
 
     func testOriginalPages() throws {
-        for sample in ["old", "bareum", "new"] {
+        for (sample, digits) in [("old", false), ("new", true), ("bareum-1.2", false), ("bareum", true)] {
             for mode in ["saved", "link", "manual"] {
                 try setup(sample)
                 defer { close() }
-                let digits = sample == "new"
                 if mode != "manual" {
                     try viewer.codes.put(AccessCode(mode == "link" ? "unused" : FakeHost.code), for: server)
                 }
@@ -91,6 +90,7 @@ final class AccessFormWebViewTests: XCTestCase {
                 else { viewer.connect(server: server) }
                 if mode == "manual" {
                     until { self.viewer.current?.loginShowing == true }
+                    XCTAssertTrue(check("document.querySelectorAll('#authForm .authCode input').length === \(digits ? 6 : 0)"), sample)
                     XCTAssertTrue(check("""
                     (() => {
                       const first = document.getElementById('authToken');
