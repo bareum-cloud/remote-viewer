@@ -3,6 +3,13 @@ import ApplicationServices
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var viewer: ViewerController?
+    private let openInbox = BareumOpenInbox() // Bareum
+
+    func application(_ application: NSApplication, open urls: [URL]) { // Bareum
+        guard !terminationPending, let scheme = BareumOpenRequest.scheme(in: Bundle.main.infoDictionary) else { return }
+        openInbox.receive(urls, scheme: scheme)
+    }
+
     private var accessibilityItem: NSMenuItem?
     private var healthTimer: Timer?
     private var lastHealthTick = ProcessInfo.processInfo.systemUptime
@@ -71,6 +78,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         capture.setAppActive(NSApp.isActive)
         refreshCaptureUI()
+        openInbox.ready { [weak self] request in // Bareum
+            guard let self, !self.terminationPending, self.waitingTarget == nil else { return }
+            self.bringViewerToFront()
+            self.viewer?.open(request)
+        }
     }
 
     // MARK: - Permission gate
@@ -88,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func connectWaiting() {
         guard let target = waitingTarget else { return }
         waitingTarget = nil
-        viewer?.connect(target)
+        viewer?.connect(target, fresh: target.requiresScreenClick) // Bareum
     }
 
     private func showPermissionGate() {

@@ -4,6 +4,15 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
+## 1.2.2 (build 18)
+
+- Bareum Remote can open a device in Viewer. The request accepts only a Tailscale host name and
+  remote port. Viewer connects over HTTPS and uses the saved server's usual sign-in settings.
+- Viewer checks for a connection to this Mac before switching. It asks before opening an unsaved
+  address or replacing a connection, including one still in progress.
+- For a connection opened from another app, click the remote screen to enable keyboard input,
+  Caps Lock and paste. Connections started from the server list work as before.
+
 ## 1.2.1 (build 17)
 
 - On confirmed Mac connections, hold Caps Lock for at least half a second and release it to lock uppercase typing.

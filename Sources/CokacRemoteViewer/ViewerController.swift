@@ -26,7 +26,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     var cookieCleanup = CookieCleanup()
     var cleaningAccess = false // Bareum
     var afterAccessCleanup: (() -> Void)? // Bareum
-    private let isThisMac: (String) -> Bool
+    let isThisMac: (String) -> Bool
     private let requestLocalNetwork: () -> Void
     private var requestedLocalNetwork = false
     private let clipboard: NSPasteboard
@@ -36,7 +36,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     private var nextID = 1
     private var whenLeft: [() -> Void] = []
     private var recorded = false
-    private var quitting = false
+    private(set) var quitting = false
     private var lastContentProcessExit: TimeInterval?
     private var editor: ServerEditor?
 
@@ -226,10 +226,17 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     }
 
     /// 이미 그 서버에 붙어 있으면 그 화면으로 돌아간다. 아니면 지금 연결을 떠나고 새로 만든다.
-    func connect(_ target: ConnectionTarget, fresh: Bool = false) {
+    func connect(_ target: ConnectionTarget, fresh: Bool = false, selfChecked: Bool = false) { // Bareum
         guard !quitting, !cleaningAccess else { return } // Bareum
         if !fresh, target.code == nil, let current, current.origin == target.origin {
             showScreen()
+            return
+        }
+        if target.requiresScreenClick && !selfChecked { // Bareum
+            // 권한 대기, 새로고침, 재시도도 앞 연결을 떠나기 전에 확인한다.
+            checkExternalHost(target.origin) { [weak self] in
+                self?.connect(target, fresh: fresh, selfChecked: true)
+            }
             return
         }
         list.showMessage(nil)
@@ -251,6 +258,10 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         Log.write("connection \(session.id): \(target.origin.host ?? "?")")
         showScreen()
 
+        if selfChecked { // Bareum
+            afterLeaving { [weak session] in session?.start() }
+            return
+        }
         // 자기 자신인지 본 뒤, 앞 연결이 떠난 뒤에 연다. 같은 서버를 새로 고칠 때 호스트가 앞 세션의
         // 삭제보다 새 연결을 먼저 받지 않게 한다.
         let host = target.origin.host ?? ""

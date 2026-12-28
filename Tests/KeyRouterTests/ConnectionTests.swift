@@ -413,6 +413,7 @@ final class ConnectionTests: XCTestCase {
     func testLocalNetworkRequestRunsOnceAndDoesNotGateConnection() {
         var requests = 0
         viewer = makeViewer(requestLocalNetwork: { requests += 1 })
+        viewer.window.alphaValue = 0 // 창을 여는 길을 시험해도 화면에는 보이지 않게 한다.
         defer { viewer.window.orderOut(nil) }
         XCTAssertEqual(requests, 0)
         viewer.showWindow()
@@ -1227,11 +1228,76 @@ extension ConnectionTests {
         XCTAssertEqual(pasteCount, 1)
         XCTAssertTrue((js("keys.length", in: page) as? Int ?? 0) > 0)
         viewer.reload()
-        wait("다시 연결") { self.viewer.current?.remoteShowing == true }
+        wait("새 연결의 원격 화면") { self.viewer.current !== session && self.viewer.current?.remoteShowing == true }
         XCTAssertFalse(capture.armed)
         viewer.disconnect()
         viewer.connect(server: saved)
         wait("목록에서 연결") { self.viewer.current?.remoteShowing == true }
         XCTAssertTrue(capture.armed)
+    }
+}
+
+extension ConnectionTests {
+    private func openRequest() throws -> BareumOpenRequest {
+        let scheme = "bareum-remote-viewer"
+        let url = try XCTUnwrap(URL(string: "\(scheme)://connect?address=desk.example.ts.net:7453"))
+        return try XCTUnwrap(BareumOpenRequest(url: url, scheme: scheme))
+    }
+
+    func testExternalSavedUsesOnlySavedIdentityAndUnsavedCanCancel() throws {
+        var attempts: [ConnectionTarget] = []
+        viewer.mayConnect = { attempts.append($0); return false }
+        let request = try openRequest()
+        try viewer.store.addRecent(request.origin.absoluteString)
+        viewer.open(request)
+        wait("저장 안 된 주소 확인") { self.viewer.window.attachedSheet != nil }
+        XCTAssertTrue(attempts.isEmpty)
+        viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertFirstButtonReturn)
+        wait("확인 취소") { self.viewer.window.attachedSheet == nil }
+        let saved = Server(name: "책상", address: request.origin.absoluteString, kind: .windows)
+        try viewer.store.save(saved)
+        viewer.open(request)
+        wait("저장된 주소 연결") { !attempts.isEmpty }
+        XCTAssertEqual(attempts.count, 1)
+        XCTAssertEqual(attempts.first?.serverID, saved.id)
+        XCTAssertEqual(attempts.first?.languageKey, saved.languageKey)
+        XCTAssertEqual(attempts.first?.origin, request.origin)
+        XCTAssertTrue(attempts.first?.code == nil)
+        XCTAssertEqual(attempts.first?.requiresScreenClick, true)
+        XCTAssertNil(viewer.window.attachedSheet)
+    }
+
+    func testExternalSwitchWaitsForConsentAndKeepsOldSessionOnCancel() throws {
+        connectWithCode()
+        let original = try XCTUnwrap(viewer.current)
+        let request = try openRequest()
+        try viewer.store.save(Server(name: "책상", address: request.origin.absoluteString))
+        var attempts = 0
+        viewer.mayConnect = { _ in attempts += 1; return false }
+        for response in [NSApplication.ModalResponse.alertFirstButtonReturn, .alertSecondButtonReturn] {
+            viewer.open(request)
+            wait("연결 전환 확인") { self.viewer.window.attachedSheet != nil }
+            XCTAssertTrue(viewer.current === original)
+            XCTAssertEqual(attempts, 0)
+            viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: response)
+            wait("전환 응답 처리") { self.viewer.window.attachedSheet == nil && self.capture.armed }
+            XCTAssertTrue(viewer.current === original)
+            XCTAssertEqual(attempts, response == .alertSecondButtonReturn ? 1 : 0)
+        }
+    }
+
+    func testExternalSelfRejectedBeforeSwitchEvenWithConfirmation() throws {
+        viewer = makeViewer(isThisMac: { $0 == "desk.example.ts.net" })
+        connectWithCode()
+        let original = try XCTUnwrap(viewer.current)
+        var attempts = 0
+        viewer.mayConnect = { _ in attempts += 1; return false }
+        viewer.open(try openRequest())
+        wait("자기 자신 거절 안내") { self.viewer.window.attachedSheet != nil }
+        viewer.window.endSheet(try XCTUnwrap(viewer.window.attachedSheet), returnCode: .alertSecondButtonReturn)
+        wait("안내 닫기") { self.capture.armed }
+        XCTAssertTrue(viewer.current === original)
+        XCTAssertEqual(attempts, 0)
+        XCTAssertTrue(deleted.isEmpty)
     }
 }

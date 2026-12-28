@@ -64,3 +64,27 @@ final class BareumOpenRequestTests: XCTestCase {
         XCTAssertEqual(received.count, 2)
     }
 }
+
+extension BareumOpenRequestTests {
+    func testOpenDecisions() throws {
+        let parsed = try XCTUnwrap(request("\(scheme)://connect?address=" + valid))
+        let other = try XCTUnwrap(URL(string: "https://other.example.ts.net:7453/"))
+        for saved in [true, false] {
+            XCTAssertEqual(parsed.action(current: nil, connected: false, saved: saved), saved ? .connect : .ask)
+            XCTAssertEqual(parsed.action(current: parsed.origin, connected: true, saved: saved), .front)
+            XCTAssertEqual(parsed.action(current: parsed.origin, connected: false, saved: saved), .switchServer)
+            for connected in [true, false] {
+                XCTAssertEqual(parsed.action(current: other, connected: connected, saved: saved), .switchServer)
+            }
+        }
+    }
+
+    func testExternalNavigationCannotDowngradeOrChangeServer() throws {
+        let parsed = try XCTUnwrap(request("\(scheme)://connect?address=" + valid))
+        XCTAssertTrue(BareumOpenRequest.allows(parsed.origin, from: parsed.origin))
+        for url in ["http://" + valid, "https://other.example.ts.net:7453/",
+                    "https://desk-2.example.ts.net:7443/", "https://user@" + valid] {
+            XCTAssertFalse(BareumOpenRequest.allows(URL(string: url), from: parsed.origin))
+        }
+    }
+}

@@ -380,6 +380,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(navigationAction.request.url == Self.blank ? .allow : .cancel)
             return
         }
+        if clickShield != nil && !BareumOpenRequest.allows(navigationAction.request.url, from: origin) { // Bareum
+            decisionHandler(.cancel)
+            return
+        }
         if navigationAction.shouldPerformDownload {
             decisionHandler(.download)
             return
@@ -405,6 +409,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if isCurrent, clickShield != nil, !BareumOpenRequest.allows(navigationResponse.response.url, from: origin) { // Bareum
+            decisionHandler(.cancel)
+            return
+        }
         if let http = navigationResponse.response as? HTTPURLResponse,
            let disposition = http.value(forHTTPHeaderField: "Content-Disposition"),
            disposition.lowercased().hasPrefix("attachment") {

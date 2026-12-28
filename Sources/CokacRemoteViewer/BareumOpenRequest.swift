@@ -116,3 +116,68 @@ final class BareumClickShield: NSView {
     })();
     """
 }
+
+extension BareumOpenRequest {
+    enum Action { case front, connect, ask, switchServer }
+
+    func action(current: URL?, connected: Bool, saved: Bool) -> Action {
+        if current == origin && connected { return .front }
+        if current != nil { return .switchServer }
+        return saved ? .connect : .ask
+    }
+
+    // WebKit의 기본 인증서 검증을 유지하고, 이동과 응답 모두 처음 정한 출처에 한정한다.
+    static func allows(_ url: URL?, from origin: URL) -> Bool {
+        guard let url, url.user == nil, url.password == nil else { return false }
+        return url.scheme == origin.scheme && url.host?.lowercased() == origin.host && url.port == origin.port
+    }
+}
+
+extension ViewerController {
+    func checkExternalHost(_ origin: URL, then proceed: @escaping () -> Void) {
+        guard !quitting, !cleaningAccess, window.attachedSheet == nil, let host = origin.host else { return }
+        let previous = currentID
+        let check = isThisMac
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let refused = check(host)
+            DispatchQueue.main.async {
+                // 이름을 푸는 동안 사용자가 고른 다른 연결을 뒤늦게 바꾸지 않는다.
+                guard let self, !self.quitting, !self.cleaningAccess, self.currentID == previous,
+                      self.window.attachedSheet == nil else { return }
+                if refused { self.tell(Strings.selfConnection) }
+                else { proceed() }
+            }
+        }
+    }
+
+    func open(_ request: BareumOpenRequest) {
+        checkExternalHost(request.origin) { [weak self] in
+            guard let self else { return }
+            let saved = self.store.server(address: request.origin.absoluteString)
+            let action = request.action(current: self.current?.origin, connected: self.current?.remoteShowing == true,
+                                        saved: saved != nil)
+            guard action != .front else { return }
+            let previous = self.currentID
+            let start = { [weak self] in
+                guard let self, self.currentID == previous else { return }
+                var target = ConnectionTarget(address: HostAddress(origin: request.origin, code: nil))
+                if let saved {
+                    target.serverID = saved.id
+                    target.name = saved.name
+                    target.languageKey = saved.languageKey
+                }
+                target.requiresScreenClick = true
+                self.connect(target, fresh: true, selfChecked: true)
+            }
+            if action == .connect { return start() }
+            let alert = NSAlert()
+            alert.messageText = action == .switchServer ? Strings.confirmSwitch : Strings.confirmExternal
+            alert.informativeText = HostAddress.displayText(request.origin.absoluteString)
+            alert.addButton(withTitle: Strings.cancel).keyEquivalent = "\r"
+            alert.addButton(withTitle: Strings.connect)
+            self.present(alert) { response in
+                if response == .alertSecondButtonReturn { start() }
+            }
+        }
+    }
+}
