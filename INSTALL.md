@@ -35,19 +35,23 @@ git --version
 
 `build.sh` uses `/Applications/Xcode.app` when it is there, and the Command Line Tools otherwise.
 
-Then look for an earlier installation:
+Then look for an earlier installation in both locations:
 
 ```sh
-for a in "Bareum Remote Viewer" "Bareum Remote"; do
-  p="/Applications/$a.app/Contents/Info.plist"
-  id=$(plutil -extract CFBundleIdentifier raw "$p" 2>/dev/null) && echo "$a: $id $(plutil -extract CFBundleShortVersionString raw "$p")"
+for d in /Applications "$HOME/Applications"; do
+  for a in "Bareum Remote Viewer" "Bareum Remote"; do
+    p="$d/$a.app/Contents/Info.plist"
+    id=$(plutil -extract CFBundleIdentifier raw "$p" 2>/dev/null) || continue
+    version=$(plutil -extract CFBundleShortVersionString raw "$p") || continue
+    printf '%s: %s %s\n' "$d/$a.app" "$id" "$version"
+  done
 done
 ```
 
-- No output: nothing is installed. Go on.
-- `Bareum Remote Viewer: cloud.bareum.remote`: the Viewer is already there. Ask before updating it.
-- `Bareum Remote: cloud.bareum.remote`: this is version 1.1.0 of the Viewer under its old name. Ask, and treat it as the old app in step 5.
-- `Bareum Remote: cloud.bareum.remote-host`: this is the other app, for being controlled. Leave it alone.
+- No output means nothing was found in these folders.
+- A Viewer has bundle ID `cloud.bareum.remote`. The app named `Bareum Remote.app` with this ID is Viewer 1.1.0.
+  Show the person its path and version and get their agreement before updating. Use its folder in step 5.
+- `cloud.bareum.remote-host` is the host app. Leave it alone.
 
 ## 2. Get the source
 
@@ -109,29 +113,26 @@ codesign --verify --deep --strict "build/Bareum Remote Viewer.app" && echo "sign
 
 ## 5. Install
 
-If an earlier Viewer is there, the person quits it with `⌘Q` in its window or from its Dock icon. Then move it aside. Use the name you found in
-step 1:
+If an earlier Viewer is there, the person quits it with `⌘Q` in its window or from its Dock icon. Use the folder found in step 1.
+For a fresh installation, use `/Applications` with an administrator account, or `$HOME/Applications` otherwise.
 
 ```sh
-mkdir -p "$HOME/bareum-build/old"
-mv "/Applications/Bareum Remote Viewer.app" "$HOME/bareum-build/old/Viewer-$(date +%Y%m%d-%H%M%S).app"
+applications_dir="/Applications"
+bash scripts/install-viewer.sh "build/Bareum Remote Viewer.app" "$applications_dir"
 ```
 
-Copy the new one. The first line stops you from copying into an app that is still there:
-
-```sh
-test ! -e "/Applications/Bareum Remote Viewer.app" &&
-ditto "build/Bareum Remote Viewer.app" "/Applications/Bareum Remote Viewer.app"
-```
-
-`/Applications` can be written to without `sudo` by an administrator account. For another account, use `~/Applications` in every step.
+Set `applications_dir="$HOME/Applications"` instead if that is the chosen folder. Use the same value in the following steps.
+The script copies the app to a new folder on the same volume and verifies its signature before replacing the existing app.
+For Viewer 1.1.0 it puts the new app in place before moving the old name aside. If the script prints `Previous app:`, keep that full
+path for rollback. Backups are in hidden folders named `.bareum-viewer-install-…` next to the app.
 
 ## 6. Check
 
 ```sh
-plutil -extract CFBundleShortVersionString raw "/Applications/Bareum Remote Viewer.app/Contents/Info.plist"
-codesign --verify --deep --strict "/Applications/Bareum Remote Viewer.app" && echo "signature ok"
-open "/Applications/Bareum Remote Viewer.app"
+installed_app="$applications_dir/Bareum Remote Viewer.app"
+plutil -extract CFBundleShortVersionString raw "$installed_app/Contents/Info.plist"
+codesign --verify --deep --strict "$installed_app" && echo "signature ok"
+open "$installed_app"
 sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 ```
 
@@ -162,14 +163,14 @@ permission again. If the switch is already on but does not work, the person remo
 
 ## Go back
 
-The person quits the app. Move the new app aside and put the old one back:
+The person quits the app. If you are in a new shell, set `applications_dir` to the folder used in step 5. Use the full path after
+`Previous app:`, including the original app name:
 
 ```sh
-mv "/Applications/Bareum Remote Viewer.app" "$HOME/bareum-build/old/Viewer-newer-$(date +%Y%m%d-%H%M%S).app"
-mv "$HOME/bareum-build/old/<old app>" "/Applications/Bareum Remote Viewer.app"
+bash scripts/install-viewer.sh "<previous app path>" "$applications_dir"
 ```
 
-To go back to 1.1.0, the server list has to be converted first. See [Install in the README](README.md#install).
+To go back to 1.1.0, convert the server list first. See [Install in the README](README.md#install).
 
 ## Uninstall
 
@@ -179,7 +180,8 @@ These stay behind. The person can delete them:
 
 - `~/Library/Application Support/BareumRemote/`: the server list and the log
 - Saved access keys. Remove each server in the app before uninstalling to delete its key and sign-in cookie
-- `~/bareum-build/`: the source and the old apps
+- `~/bareum-build/`: the source
+- The previous apps in `.bareum-viewer-install-…` folders next to the installed app
 - The entries in Privacy & Security
 
 ## Common errors

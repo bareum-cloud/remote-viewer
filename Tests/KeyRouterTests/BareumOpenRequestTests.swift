@@ -13,8 +13,8 @@ final class BareumOpenRequestTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let env = try String(contentsOf: root.appendingPathComponent("Packaging/app.env"))
         XCTAssertTrue(env.contains("OPEN_SCHEME=\"\(scheme)\"")) // Bareum
-        XCTAssertTrue(env.contains("VERSION=\"1.2.3\"")) // Bareum
-        XCTAssertTrue(env.contains("BUILD_NUMBER=\"20\"")) // Bareum
+        XCTAssertNotNil(env.range(of: #"(?m)^VERSION="\d+\.\d+\.\d+"$"#, options: .regularExpression)) // Bareum
+        XCTAssertNotNil(env.range(of: #"(?m)^BUILD_NUMBER="[1-9]\d*"$"#, options: .regularExpression)) // Bareum
         let template = try String(contentsOf: root.appendingPathComponent("Packaging/Info.plist"))
         let data = Data(template.replacingOccurrences(of: "@OPEN_SCHEME@", with: scheme).utf8)
         let info = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])

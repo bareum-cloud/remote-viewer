@@ -35,19 +35,23 @@ git --version
 
 `build.sh`는 `/Applications/Xcode.app`이 있으면 그것을 쓰고, 없으면 Command Line Tools를 씁니다.
 
-이미 설치한 것이 있는지도 봅니다.
+두 폴더에서 이미 설치한 앱을 찾습니다.
 
 ```sh
-for a in "Bareum Remote Viewer" "Bareum Remote"; do
-  p="/Applications/$a.app/Contents/Info.plist"
-  id=$(plutil -extract CFBundleIdentifier raw "$p" 2>/dev/null) && echo "$a: $id $(plutil -extract CFBundleShortVersionString raw "$p")"
+for d in /Applications "$HOME/Applications"; do
+  for a in "Bareum Remote Viewer" "Bareum Remote"; do
+    p="$d/$a.app/Contents/Info.plist"
+    id=$(plutil -extract CFBundleIdentifier raw "$p" 2>/dev/null) || continue
+    version=$(plutil -extract CFBundleShortVersionString raw "$p") || continue
+    printf '%s: %s %s\n' "$d/$a.app" "$id" "$version"
+  done
 done
 ```
 
-- 아무것도 나오지 않으면 설치한 것이 없습니다. 계속합니다.
-- `Bareum Remote Viewer: cloud.bareum.remote`: Viewer가 이미 있습니다. 업데이트해도 되는지 묻습니다.
-- `Bareum Remote: cloud.bareum.remote`: 옛 이름을 쓰던 Viewer 1.1.0입니다. 물어본 뒤 5단계에서 옛 앱으로 다룹니다.
-- `Bareum Remote: cloud.bareum.remote-host`: 조작받는 쪽의 다른 앱입니다. 건드리지 않습니다.
+- 아무것도 나오지 않으면 이 두 폴더에 설치된 앱이 없습니다.
+- Viewer의 번들 ID는 `cloud.bareum.remote`입니다. 이 ID인 `Bareum Remote.app`은 옛 이름을 쓰던 Viewer 1.1.0입니다.
+  앱의 경로와 버전을 사람에게 보여 주고 업데이트해도 되는지 확인합니다. 5단계에서는 그 앱이 있는 폴더를 씁니다.
+- `cloud.bareum.remote-host`는 조작받는 쪽의 앱입니다. 그대로 둡니다.
 
 ## 2. 소스 받기
 
@@ -109,28 +113,26 @@ codesign --verify --deep --strict "build/Bareum Remote Viewer.app" && echo "sign
 
 ## 5. 설치하기
 
-옛 Viewer가 있으면 사람이 그 창에서 `⌘Q`를 누르거나 Dock 아이콘에서 종료합니다. 그런 다음 옆으로 옮깁니다. 이름은 1단계에서 찾은 것을 씁니다.
+옛 Viewer가 있으면 사람이 그 창에서 `⌘Q`를 누르거나 Dock 아이콘에서 종료합니다. 1단계에서 찾은 폴더를 씁니다.
+처음 설치하고 관리자 계정이면 `/Applications`, 관리자 계정이 아니면 `$HOME/Applications`를 씁니다.
 
 ```sh
-mkdir -p "$HOME/bareum-build/old"
-mv "/Applications/Bareum Remote Viewer.app" "$HOME/bareum-build/old/Viewer-$(date +%Y%m%d-%H%M%S).app"
+applications_dir="/Applications"
+bash scripts/install-viewer.sh "build/Bareum Remote Viewer.app" "$applications_dir"
 ```
 
-새 앱을 복사합니다. 첫 줄은 앱이 아직 남아 있을 때 그 안에 복사하는 것을 막습니다.
-
-```sh
-test ! -e "/Applications/Bareum Remote Viewer.app" &&
-ditto "build/Bareum Remote Viewer.app" "/Applications/Bareum Remote Viewer.app"
-```
-
-관리자 계정은 `sudo` 없이 `/Applications`에 쓸 수 있습니다. 다른 계정이면 모든 단계에서 `~/Applications`를 씁니다.
+선택한 폴더가 `$HOME/Applications`이면 `applications_dir="$HOME/Applications"`로 정합니다. 이후 단계에서도 같은 값을 씁니다.
+스크립트는 같은 볼륨의 새 폴더에 앱을 복사하고 서명을 확인한 뒤 기존 앱을 교체합니다. Viewer 1.1.0의 경우 새 앱을 먼저 놓고 나서
+옛 이름의 앱을 따로 보관합니다. `Previous app:` 뒤의 전체 경로는 되돌릴 때 필요하니 적어 둡니다. 이전 앱은 앱 옆의
+`.bareum-viewer-install-…`으로 시작하는 숨은 폴더에 남습니다.
 
 ## 6. 확인하기
 
 ```sh
-plutil -extract CFBundleShortVersionString raw "/Applications/Bareum Remote Viewer.app/Contents/Info.plist"
-codesign --verify --deep --strict "/Applications/Bareum Remote Viewer.app" && echo "signature ok"
-open "/Applications/Bareum Remote Viewer.app"
+installed_app="$applications_dir/Bareum Remote Viewer.app"
+plutil -extract CFBundleShortVersionString raw "$installed_app/Contents/Info.plist"
+codesign --verify --deep --strict "$installed_app" && echo "signature ok"
+open "$installed_app"
 sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 ```
 
@@ -161,14 +163,14 @@ git pull --ff-only
 
 ## 되돌리기
 
-사람이 앱을 종료합니다. 새 앱을 옆으로 옮기고 옛 앱을 다시 놓습니다.
+사람이 앱을 종료합니다. 새 셸이라면 `applications_dir`를 5단계에서 쓴 폴더로 정합니다. `Previous app:` 뒤에 나온 전체 경로를 씁니다.
+이전 앱 이름까지 그대로 넣습니다.
 
 ```sh
-mv "/Applications/Bareum Remote Viewer.app" "$HOME/bareum-build/old/Viewer-newer-$(date +%Y%m%d-%H%M%S).app"
-mv "$HOME/bareum-build/old/<옛 앱>" "/Applications/Bareum Remote Viewer.app"
+bash scripts/install-viewer.sh "<이전 앱 위치>" "$applications_dir"
 ```
 
-1.1.0으로 돌아가려면 서버 목록을 먼저 바꿔야 합니다. [README의 설치](README.ko.md#설치)를 보십시오.
+1.1.0으로 돌아가려면 서버 목록을 먼저 바꿉니다. [README의 설치](README.ko.md#설치)를 보십시오.
 
 ## 지우기
 
@@ -178,7 +180,8 @@ mv "$HOME/bareum-build/old/<옛 앱>" "/Applications/Bareum Remote Viewer.app"
 
 - `~/Library/Application Support/BareumRemote/`: 서버 목록과 기록
 - 저장한 액세스 키. 앱을 지우기 전에 앱에서 서버를 지우면 키와 로그인 쿠키도 지워집니다
-- `~/bareum-build/`: 소스와 옛 앱
+- `~/bareum-build/`: 소스
+- 설치한 앱 옆의 `.bareum-viewer-install-…` 폴더에 보관한 이전 앱
 - 개인정보 보호 및 보안의 항목
 
 ## 흔한 오류

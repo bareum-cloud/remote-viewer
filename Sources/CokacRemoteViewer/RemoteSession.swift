@@ -98,6 +98,9 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         clickShield?.session = self // Bareum
         content.addUserScript(WKUserScript(source: BareumInput.script, injectionTime: .atDocumentStart,
                                            forMainFrameOnly: true, in: .defaultClient))
+        content.addUserScript(WKUserScript(source: PageBridge.externalLinkScript, injectionTime: .atDocumentStart,
+                                           forMainFrameOnly: true, in: .defaultClient)) // Bareum
+        content.add(bridge, contentWorld: .defaultClient, name: PageBridge.externalLinkHandler) // Bareum
         AccessLogin.install(content, bridge: bridge) // Bareum
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
@@ -298,6 +301,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         case AccessLogin.handler: owner?.loginResult(self, body: body) // Bareum
         case LoginHelp.editHandler: // Bareum
             if loginShowing { owner?.editLoginServer(self) } // Bareum
+        case PageBridge.externalLinkHandler: // Bareum
+            if pageArrived, let address = body["url"] as? String, let url = URL(string: address) { // Bareum
+                openExternally(url) // Bareum
+            } // Bareum
         case PageBridge.clipboardHandler:
             if let text = body["text"] as? String, text.utf8.count <= 16 * 1024 * 1024 {
                 owner?.writeClipboard(text)
@@ -374,7 +381,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     var openLink: (URL) -> Void = { _ = NSWorkspace.shared.open($0) } // Bareum
     var downloadSaver: WKDownloadDelegate = DownloadSaver.shared
-    private var canOpenLinksAndDownloads: Bool { canSendInput && (!requiresScreenClick || pageArrived) }
+    private var canDownload: Bool { isCurrent && canSendInput && (!requiresScreenClick || pageArrived) } // Bareum
 
     private static func sameOrigin(_ origin: URL, scheme: String?, host: String?, port: Int?) -> Bool {
         func bare(_ host: String?) -> String? {
@@ -385,14 +392,10 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         return bare(host) == bare(origin.host) && (port ?? standard) == (origin.port ?? standard)
     }
 
-    /// Opens a link that leaves the host in the default browser. Web links only: the page
-    /// must not be able to start other apps or open local files through their URL schemes.
+    // 기본 브라우저에는 격리된 스크립트에서 받은 웹 주소만 넘긴다.
     private func openExternally(_ url: URL) {
-        guard canOpenLinksAndDownloads else { return } // Bareum
-        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
-            Log.write("external link not opened: scheme=\(url.scheme ?? "none")")
-            return
-        }
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              url.host != nil, url.user == nil, url.password == nil else { return } // Bareum
         openLink(url)
     }
 
@@ -405,14 +408,11 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         // 내려받기와 새 창은 현재 문서를 바꾸지 않는다. 처음 여는 주소와 본문 이동만 출처를 확인한다.
         if navigationAction.shouldPerformDownload { // Bareum
-            decisionHandler(canOpenLinksAndDownloads ? .download : .cancel)
+            decisionHandler(canDownload ? .download : .cancel)
             return
         }
         if requiresScreenClick, !pageArrived || navigationAction.targetFrame?.isMainFrame == true,
            !BareumOpenRequest.allows(navigationAction.request.url, from: origin) {
-            if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url {
-                openExternally(url)
-            }
             decisionHandler(.cancel)
             return
         }
@@ -426,9 +426,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.allow)
             return
         }
-        // Anything leaving the host opens in the default browser instead of replacing the session.
+        // 페이지 이동으로는 기본 브라우저를 열거나 연결 화면을 바꿀 수 없다.
         if navigationAction.targetFrame?.isMainFrame ?? true {
-            openExternally(url)
             decisionHandler(.cancel)
             return
         }
@@ -440,7 +439,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         let http = navigationResponse.response as? HTTPURLResponse
         let attachment = http?.value(forHTTPHeaderField: "Content-Disposition")?.lowercased().hasPrefix("attachment")
         if attachment == true || !navigationResponse.canShowMIMEType {
-            decisionHandler(canOpenLinksAndDownloads ? .download : .cancel)
+            decisionHandler(canDownload ? .download : .cancel)
             return
         }
         if isCurrent, requiresScreenClick, navigationResponse.isForMainFrame, // Bareum
@@ -537,9 +536,6 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if isCurrent, let url = navigationAction.request.url {
-            openExternally(url)
-        }
         return nil
     }
 

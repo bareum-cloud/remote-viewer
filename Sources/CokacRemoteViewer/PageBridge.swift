@@ -7,12 +7,30 @@ final class PageBridge: NSObject, WKScriptMessageHandler, WKScriptMessageHandler
     static let clipboardHandler = "trvClipboard"
     static let clipboardReadHandler = "trvClipboardRead"
     static let statsHandler = "trvStats"
+    static let externalLinkHandler = "bareumExternalLink" // Bareum
 
     weak var owner: RemoteSession?
 
     init(owner: RemoteSession) {
         self.owner = owner
     }
+
+    // 페이지와 분리된 곳에서 사람이 누른 링크만 주소를 넘긴다.
+    static let externalLinkScript = """
+    (() => {
+      window.addEventListener('click', event => {
+        if (!event.isTrusted || event.defaultPrevented) return;
+        const link = event.composedPath().find(node => node instanceof HTMLAnchorElement);
+        if (!link?.hasAttribute('href') || link.hasAttribute('download')) return;
+        let url;
+        try { url = new URL(link.href); } catch { return; }
+        if (url.origin === location.origin || !['http:', 'https:'].includes(url.protocol)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        window.webkit.messageHandlers.bareumExternalLink.postMessage({ url: url.href });
+      }, {capture:true, passive:false});
+    })();
+    """
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let owner, owner.isHostPage(message.frameInfo), let body = message.body as? [String: Any] else { return }

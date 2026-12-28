@@ -1434,6 +1434,16 @@ extension ConnectionTests {
           return count;
         })()
         """, in: page) as? Int, 2)
+        var links: [URL] = []
+        session.openLink = { links.append($0) }
+        // 실제 클릭은 격리된 스크립트에서 처리한다. 여기서는 그 스크립트의 메시지를 흉내 낸다.
+        page.evaluateJavaScript(
+            "window.webkit.messageHandlers.bareumExternalLink.postMessage({url: 'https://example.org/source'})",
+            in: nil, in: .defaultClient, completionHandler: nil
+        )
+        wait("로그인 화면의 바깥 링크") { links.count == 1 }
+        XCTAssertEqual(links.map(\.absoluteString), ["https://example.org/source"])
+        XCTAssertFalse(session.canSendInput)
         XCTAssertEqual(try pageInputs(session), 0)
         XCTAssertFalse(capture.armed)
     }
@@ -1546,13 +1556,12 @@ extension ConnectionTests {
         XCTAssertTrue(links.isEmpty)
     }
 
-    func testExternalClickEnablesBlobDownloadAndExternalLinksOnlyOutsideViewer() throws {
+    func testExternalClickEnablesBlobDownloadButPageCannotLaunchBrowser() throws {
         let session = try externalSession()
         let page = session.webView
         let download = TestDownload(file: folder.appendingPathComponent("received.txt"))
         session.downloadSaver = download
-        var links: [URL] = []
-        session.openLink = { links.append($0) }
+        session.openLink = { _ in XCTFail("페이지가 기본 브라우저를 열었습니다") }
         try clickScreen(.rightMouseDown)
         try clickScreen(flags: .control)
         XCTAssertFalse(session.canSendInput)
@@ -1568,13 +1577,15 @@ extension ConnectionTests {
         """, in: page)
         wait("blob 내려받기", 4) { download.finished }
         XCTAssertEqual(try Data(contentsOf: download.file), Data("viewer".utf8))
-        _ = js("""
+        XCTAssertEqual(js("""
         link.removeAttribute('download');
         link.href = 'https://other.example.org/';
         link.click();
-        """, in: page)
-        wait("바깥 링크 전달", 3) { !links.isEmpty }
-        XCTAssertEqual(links.map(\.absoluteString), ["https://other.example.org/"])
+        link.target = '_blank';
+        link.click();
+        window.open(link.href);
+        typeof window.webkit.messageHandlers.bareumExternalLink;
+        """, in: page) as? String, "undefined")
         XCTAssertEqual(page.url, session.origin)
         XCTAssertTrue(viewer.current === session)
     }

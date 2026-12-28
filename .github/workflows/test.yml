@@ -32,7 +32,7 @@ jobs:
       - name: Swift tests
         run: swift test
       - name: Node tests
-        run: node --test Tests/StreamMonitor.test.mjs Tests/ViewerHelp.test.mjs Tests/BuildSwap.test.mjs
+        run: node --test Tests/StreamMonitor.test.mjs Tests/ViewerHelp.test.mjs Tests/BuildSwap.test.mjs Tests/ExternalLinks.test.mjs
       - name: Build with an ad hoc signature
         run: ./build.sh
       - name: The app carries its license and notice

@@ -43,20 +43,20 @@ Versions 1.0.0 to 1.0.10 are cokactail-viewer's own. Ours start at 1.1.0.
 | 1.2.0 | 24 December 2026 | Based on cokactail-viewer 1.0.10. The name Bareum Remote Viewer. Access keys saved in the keychain, server status in the list, Korean and English text, and Bareum Remote's ports |
 | 1.2.1 | 28 December 2026 | Holding Caps Lock locks uppercase typing on a remote Mac. This Mac's Caps Lock state is put back afterwards |
 | 1.2.2 | 28 December 2026 | Bareum Remote can open a device in this app, with a question first and a click before typing starts. Build 19 fixes the Caps Lock hold |
-| 1.2.3 | 29 December 2026 | Updated public documentation and automated checks for the Viewer bundle. Connection behavior is unchanged |
+| 1.2.3 | 29 December 2026 | Updated public documentation and bundle checks, added signature-checked app replacement, and made the host source link available at sign-in before remote input is enabled |
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Files
 
-Compared with cokactail-viewer `2adb4be`, as of the commit that adds `INSTALL.md`: 71 files added, 17 modified, 2 deleted.
+Compared with cokactail-viewer `2adb4be` through Viewer 1.2.3: 73 files added, 17 modified, 2 deleted.
 
 **Added**
 
 - `Sources/CokacRemoteViewer/`: 26 files. `PageBridge.swift` and `RemoteSession.swift` contain code moved out of cokactail-viewer's
   `ViewerController.swift`
-- `Tests/`: 23 files
-- `scripts/make-icon.swift`, `scripts/rollback-list.swift`, `scripts/swap-app.c`, `scripts/upstream-check.sh`
+- `Tests/`: 24 files
+- `scripts/make-icon.swift`, `scripts/rollback-list.swift`, `scripts/swap-app.c`, `scripts/install-viewer.sh`, `scripts/upstream-check.sh`
 - `Packaging/AppIcon.icns`, `Packaging/Credits.html`, `Packaging/app.env`
 - `.github/`: 4 files
 - `CHANGELOG.md`, `CHANGELOG.ko.md`, `CONTRIBUTING.md`, `INSTALL.md`, `INSTALL.ko.md`, `NOTICE`, `ORIGIN.md`, `ORIGIN.ko.md`, `README.ko.md`, `SECURITY.md`, `TRADEMARKS.md`

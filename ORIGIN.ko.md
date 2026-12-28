@@ -42,20 +42,20 @@ git과 파일, 공개 GitHub 저장소에서 2026년 12월 29일에 확인한 �
 | 1.2.0 | 2026년 12월 24일 | cokactail-viewer 1.0.10을 바탕으로 합니다. 이름이 Bareum Remote Viewer입니다. 액세스 키를 키체인에 저장하고, 목록에 서버 상태를 표시하고, 한국어와 영어를 지원하고, Bareum Remote의 포트를 알아봅니다 |
 | 1.2.1 | 2026년 12월 28일 | 원격 Mac에서 Caps Lock을 길게 누르면 대문자를 고정합니다. 끝나면 이 Mac의 Caps Lock 상태를 되돌립니다 |
 | 1.2.2 | 2026년 12월 28일 | Bareum Remote에서 고른 기기를 이 앱으로 엽니다. 먼저 묻고, 화면을 눌러야 입력이 시작됩니다. build 19에서 Caps Lock 길게 누르기를 고쳤습니다 |
-| 1.2.3 | 2026년 12월 29일 | 공개 문서와 Viewer 꾸러미 자동 검사를 고쳤습니다. 접속 기능은 그대로입니다 |
+| 1.2.3 | 2026년 12월 29일 | 공개 문서와 Viewer 꾸러미 자동 검사를 고치고, 서명을 확인한 뒤 앱을 교체하게 했습니다. 원격 입력을 켜기 전 로그인 화면에서도 호스트의 소스 링크를 열 수 있습니다 |
 
 전체 목록은 [CHANGELOG.ko.md](CHANGELOG.ko.md)에 있습니다.
 
 ### 파일
 
-`INSTALL.md`를 더한 커밋을 기준으로, cokactail-viewer `2adb4be`와 견주어 71개를 만들고 17개를 고치고 2개를 지웠습니다.
+Viewer 1.2.3까지 cokactail-viewer `2adb4be`와 견주어 73개를 만들고 17개를 고치고 2개를 지웠습니다.
 
 **새로 만든 것**
 
 - `Sources/CokacRemoteViewer/`: 26개. `PageBridge.swift`와 `RemoteSession.swift`에는 cokactail-viewer의 `ViewerController.swift`에서
   옮긴 코드가 있습니다
-- `Tests/`: 23개
-- `scripts/make-icon.swift`, `scripts/rollback-list.swift`, `scripts/swap-app.c`, `scripts/upstream-check.sh`
+- `Tests/`: 24개
+- `scripts/make-icon.swift`, `scripts/rollback-list.swift`, `scripts/swap-app.c`, `scripts/install-viewer.sh`, `scripts/upstream-check.sh`
 - `Packaging/AppIcon.icns`, `Packaging/Credits.html`, `Packaging/app.env`
 - `.github/`: 4개
 - `CHANGELOG.md`, `CHANGELOG.ko.md`, `CONTRIBUTING.md`, `INSTALL.md`, `INSTALL.ko.md`, `NOTICE`, `ORIGIN.md`, `ORIGIN.ko.md`, `README.ko.md`, `SECURITY.md`, `TRADEMARKS.md`

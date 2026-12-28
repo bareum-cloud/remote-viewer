@@ -8,7 +8,9 @@ Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 
 ## 1.2.3 (build 20) – 2026-12-29
 
-- Updated the public documentation and fixed the CI checks for the license, notice and version in the Viewer bundle. Connection behavior is unchanged.
+- Updated the public documentation and the CI checks for the license, notice and version in the Viewer bundle.
+- The installer verifies the replacement app before swapping it into place and can migrate the app installed under the 1.1.0 name.
+- A person can open the host's source link from the Viewer sign-in screen while remote input is still waiting for a click on the remote screen.
 
 ## 1.2.2 (build 19) – 2026-12-28
 
