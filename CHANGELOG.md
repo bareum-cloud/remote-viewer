@@ -1,10 +1,12 @@
 # Changelog
 
+[한국어](CHANGELOG.ko.md)
+
 Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer).
-Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
+Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
-## 1.2.2 (build 18)
+## 1.2.2 (build 18) – 2026-12-28
 
 - Bareum Remote can open a device in Viewer. The request accepts only a Tailscale host name and
   remote port. Viewer connects over HTTPS and uses the saved server's usual sign-in settings.
@@ -12,8 +14,11 @@ Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
   address or replacing a connection, including one still in progress.
 - For a connection opened from another app, click the remote screen to enable keyboard input,
   Caps Lock and paste. Connections started from the server list work as before.
+- No input goes to the remote computer while Viewer asks about switching. Cancel returns to the current connection.
 
-## 1.2.1 (build 17)
+Known issue: holding Caps Lock does not turn on uppercase lock. It only switches between Korean and English.
+
+## 1.2.1 (build 17) – 2026-12-28
 
 - On confirmed Mac connections, hold Caps Lock for at least half a second and release it to lock uppercase typing.
   An overlapping letter counts as a short press within half a second. After that, the current lock stays in effect.
@@ -21,13 +26,23 @@ Dates are in Korean time. Versions up to 1.0.9 are the original's; see its
 - Letter releases keep the Caps Lock modifier from their press. The final local restore happens when capture ends.
   If Caps Lock is still held when switching apps, macOS may turn it on afterward. If the local state cannot be read,
   short presses and other keyboard shortcuts still work.
+- This Mac's Caps Lock state is no longer sent to the remote computer.
 
-## 1.2.0 (build 16)
+Known issue: holding Caps Lock does not turn on uppercase lock. It only switches between Korean and English.
 
-- Merged CokacRemote Viewer 1.0.10 and used its F20 remap with the configured input-source shortcut.
+## 1.2.0 (build 16) – 2026-12-24
+
+- Merged CokacRemote Viewer 1.0.10. Its Caps Lock to F20 remap is not used, so this Mac's key mapping is left alone.
+- An access key can be saved for each server in this Mac's keychain and is entered at the next sign-in. Viewer offers to
+  save a code typed for a saved server and opens Edit Server when a saved code is rejected.
+- Removing a key or server, or changing its address, disconnects from that host and clears its sign-in cookies.
+- Recognizes Bareum Remote's ports. An address with LAN port 7454 and no scheme opens over HTTP.
 - Added cookie-free server status checks while the server list is visible.
 - Added a Caps Lock default for Mac servers and a private rollback copy of the previous server list.
 - Renamed the app and added Korean and English viewer controls and login help.
+
+Known issue: if this Mac uses Caps Lock to switch to and from ABC, pressing it while connected can also switch this
+Mac's input source.
 
 ## 1.1.0 (build 12) – 2026-12-23
 
