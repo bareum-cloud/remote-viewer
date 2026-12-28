@@ -2,15 +2,22 @@
 
 [English](README.md)
 
-**TailRemote** 나 **CokacRemote** 호스트가 실행 중인 컴퓨터에 연결하는 macOS 앱입니다. 원격 화면이 앞에 있는
+[Bareum Remote](https://github.com/bareum-cloud/remote)가 실행 중인 Mac에 연결하는 macOS 앱입니다. 원격 화면이 앞에 있는
 동안 **모든 키**를 그 컴퓨터로 보냅니다. `⌘Tab` · `⌘Space` · `⌘Q` 같은 시스템 단축키도 내 Mac 이 아니라 원격
-컴퓨터에서 동작합니다.
+컴퓨터에서 동작합니다. **TailRemote** 와 **CokacRemote** 호스트에도 연결할 수 있습니다.
 
 화면 · 소리 · 클립보드 · 파일 전송 · 설정은 호스트가 주는 웹 화면을 앱 창 안에 그대로 보여 줍니다. 이 앱은 보는
 쪽입니다. 조작할 컴퓨터에는 호스트 프로그램을 따로 설치해야 합니다.
 
+| 상대 컴퓨터가 있는 곳 | 연결할 수 있나 |
+|---|---|
+| 같은 공유기(LAN) | 됩니다. 호스트의 LAN / VPN 주소를 씁니다 |
+| 같은 VPN | 됩니다. 호스트의 LAN / VPN 주소를 씁니다 |
+| 같은 Tailscale 네트워크(장소와 관계없음) | 됩니다. 호스트의 Tailscale 주소를 씁니다 |
+| VPN 도 Tailscale 도 없는 그 밖의 인터넷 | **안 됩니다.** 중계 서버가 없습니다. 대신 호스트의 포트를 인터넷에 열지 마세요 |
+
 [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)를 고친 것이고 라이선스도 같습니다(AGPL-3.0).
-자세한 내용은 [원본과 고친 것](#원본과-고친-것)에 있습니다.
+자세한 내용은 [cokactail-viewer에서 고친 것](#cokactail-viewer에서-고친-것)에 있습니다.
 
 ## 설치
 
@@ -23,8 +30,10 @@ cd remote-viewer
 ./build.sh
 ```
 
-`build/Bareum Remote Viewer.app`이 만들어집니다. 업그레이드할 때는 앞 앱을 종료하고
-`Bareum Remote.app`을 응용 프로그램 폴더 밖으로 옮긴 뒤 새 앱을 넣으세요. 1.1.0으로 돌아가려면
+`build/Bareum Remote Viewer.app`이 만들어집니다. 응용 프로그램 폴더에 넣으세요.
+
+**1.1.0에서 업그레이드할 때.** 이 뷰어의 1.1.0은 이름이 `Bareum Remote.app`이었고, 지금은 조작받는 쪽 앱이 그 이름을 씁니다.
+앞 뷰어를 종료하고 응용 프로그램 폴더 밖으로 옮긴 뒤 새 앱을 넣으세요. 1.1.0으로 돌아가려면
 두 앱을 모두 종료하고 저장소에서 아래 명령을 실행한 뒤 앞 앱을 엽니다. 현재 목록은
 `servers.1.2-*.json`으로 보관하고 사용 중인 목록의 `auto`를 `control-option-space`로 바꿉니다.
 
@@ -39,11 +48,12 @@ swift scripts/rollback-list.swift "${HOME}/Library/Application Support/BareumRem
 
 ## 처음 연결하기
 
-1. **조작할 컴퓨터에 호스트를 설치합니다.** [TailRemote 설치 안내](https://github.com/LewisOrton/tailremote#quick-start)
-   또는 [CokacRemote 설치 안내](https://github.com/kstost/cokactail#download)를 따르고, 호스트 앱을 열어 창에 보이는 주소를
+1. **조작할 컴퓨터에 호스트를 설치합니다.** Mac 이면 [Bareum Remote](https://github.com/bareum-cloud/remote)를 설치하고 열어
+   「링크 복사」를 누릅니다. [TailRemote](https://github.com/LewisOrton/tailremote#quick-start)(Windows · Linux 도 지원)나
+   [CokacRemote](https://github.com/kstost/cokactail#download)도 쓸 수 있습니다. 그때는 호스트 창에 보이는 주소를
    복사합니다. Tailscale 주소를 쓰려면 두 컴퓨터가 같은 Tailscale 네트워크에 연결되어 있어야 하며, 그 네트워크의
    [HTTPS 인증서를 켜야 합니다](https://tailscale.com/docs/how-to/set-up-https-certificates). CokacRemote 는 Tailscale 주소만 씁니다.
-2. Bareum Remote Viewer 위쪽 칸에 **그 주소를 적고 「연결」을 누릅니다.** 주소에 접속 코드가 들어 있으면(`/t/코드` 또는 `?token=`) 앱이 코드를
+2. Bareum Remote Viewer 위쪽 칸에 **그 주소를 붙여 넣고 「연결」을 누릅니다.** 주소에 접속 코드가 들어 있으면(`/t/코드` 또는 `?token=`) 앱이 코드를
    대신 넣습니다. 목록에 저장하려면 「서버 추가…」로 넣은 뒤 두 번 누릅니다. 「서버 추가」 또는 「서버 수정」의 **액세스 키** 칸에
    코드나 링크를 붙여 넣으면 코드만 따로 저장합니다. 다른 주소의 링크도 받을 수 있으니 표시된 출처를 확인하세요.
    「보기」로 코드를 확인하고 「지우기」를 누른 뒤 저장하면 키를 삭제합니다.
@@ -52,25 +62,31 @@ swift scripts/rollback-list.swift "${HOME}/Library/Application Support/BareumRem
 
 | 호스트 | 묻는 것 | 어디서 찾나 |
 |---|---|---|
+| **Bareum Remote** 의 두 주소 모두 | 접속 코드. Tailscale 쪽은 그 Mac 에서 끌 수 있습니다 | Bareum Remote 창의 「접속 코드」 카드. LAN / VPN 링크에는 코드가 이미 들어 있습니다 |
 | TailRemote 의 **LAN / VPN** 주소 | 접속 코드 | 조작할 컴퓨터의 TailRemote 창에 보이는 주소에서 `/t/` 뒤의 6자입니다 |
 | TailRemote 의 **Tailscale** 주소 | 묻지 않습니다. 누가 연결할 수 있는지는 Tailscale 네트워크가 정합니다 | – |
 | CokacRemote | 원격 암호 | 그 컴퓨터의 CokacRemote 창이나 `cokacremote password` 명령으로 정한 암호 |
 
-저장한 키는 같은 서버와 같은 주소(스킴·호스트·포트)의 TailRemote 로그인 칸에 한 번만 넣습니다.
+저장한 키는 같은 서버와 같은 주소(스킴·호스트·포트)의 Bareum Remote 나 TailRemote 로그인 칸에 한 번만 넣습니다.
 위쪽 주소 칸에 새 링크를 넣으면 그 코드가 우선합니다. 저장한 코드가 거절되면 수정 창이 열리고 자동 입력이 중단됩니다.
 등록한 서버에서 다른 코드를 직접 넣어 로그인하면 저장할지 묻습니다.
 
 옛 TailRemote 주소의 접속 코드는 32자입니다. 주소에 `?token=` 이 있으면 그 뒤의 코드 전체를 넣습니다.
 
-TailRemote 의 로그인 칸에 LAN / VPN 주소를 통째로 붙여 넣을 수 있습니다. 스킴, 호스트, 포트가 지금 연결한 주소와 같고
+Bareum Remote 와 TailRemote 의 로그인 칸에 LAN / VPN 주소를 통째로 붙여 넣을 수 있습니다. 스킴, 호스트, 포트가 지금 연결한 주소와 같고
 코드를 하나로 읽을 수 있으면 코드만 입력됩니다. 그 밖에는 입력칸 내용을 그대로 두고 알립니다.
+
+**Bareum Remote 에서 열기.** 이 Mac 에도 Bareum Remote 가 있으면 「다른 기기」 탭에서 고른 기기를 이 앱으로 열 수 있습니다.
+Tailscale 이름과 포트 7453 · 7443 으로 된 주소만 받습니다. 목록에 없는 주소를 열거나 지금 연결을 바꿔야 하면 먼저 묻습니다.
+원격 화면을 한 번 눌러야 키 입력이 시작됩니다.
 
 ### 주소
 
 | 적은 것 | 여는 곳 |
 |---|---|
-| `my-mac.example.ts.net` | `https` · 포트 7443 |
+| `my-mac.example.ts.net:7453` | `https` · Bareum Remote |
 | `my-mac.example.ts.net:7443` | `https` · TailRemote |
+| `my-mac.example.ts.net` | `https` · 포트 7443. **Bareum Remote 라면 `:7453` 을 붙이세요** |
 | `192.0.2.10:7454` | `http` · Bareum Remote LAN |
 | `192.0.2.10:7444` | `http`(TailRemote 의 LAN / VPN 방식) |
 | `https://my-mac.example.ts.net` | 적은 대로(포트 443) |
@@ -111,7 +127,7 @@ VPN 안에서만 쓰세요.
 
 | 권한 | 왜 필요한가 |
 |---|---|
-| **손쉬운 사용** | `⌘Tab` 같은 단축키는 앱보다 macOS 가 먼저 처리합니다. 이 권한이 있는 앱만 그보다 먼저 받을 수 있습니다. 권한이 없으면 서버 목록은 쓸 수 있지만 연결하지 않습니다 |
+| **손쉬운 사용** | `⌘Tab` 같은 단축키는 앱보다 macOS 가 먼저 처리합니다. 이 권한이 있는 앱만 그보다 먼저 받을 수 있습니다. 권한이 없으면 서버 목록은 쓸 수 있지만 연결하지 않습니다. macOS 27 에서는 화면 이름이 **시스템 및 앱 보호 기능 오버라이드**입니다 |
 | **로컬 네트워크** | 앱을 켠 뒤 처음 서버 목록이 보일 때 권한을 요청합니다. macOS 15 이상에서 허용 창이 뜨면 같은 네트워크에 있는 컴퓨터에 연결할 수 있게 허용하세요. 시스템 설정 → 개인정보 보호 및 보안 → 로컬 네트워크에서 권한을 바꿀 수 있습니다 |
 
 둘 다 시스템 설정 → 개인정보 보호 및 보안에 있습니다.
@@ -147,7 +163,8 @@ VPN 안에서만 쓰세요.
 - 저장을 선택한 액세스 키와 거절 여부는 이 Mac의 파일 기반 로그인 키체인에 보관합니다. 자체 서명 빌드에는
   데이터 보호 키체인의 앱 접근 그룹이 없어 생성한 앱만 기본으로 허용하는 접근 목록을 씁니다. 키체인이 잠겨 있으면 잠금 해제가 필요합니다.
   접속 코드는 서버 목록이나 사본, 앱 기록에 적지 않습니다.
-- 키 저장을 건너뛰어도 TailRemote의 `tr_direct` 로그인 쿠키에는 코드가 그대로 들어 있으며 최대 1년간 남습니다.
+- 키 저장을 건너뛰어도 호스트의 로그인 쿠키는 이 Mac에 남습니다. TailRemote의 `tr_direct` 쿠키에는 코드가 그대로 들어 있으며
+  최대 1년간 남습니다. Bareum Remote의 쿠키에는 코드로 계산한 값이 들어 있으며 최대 30일간 남습니다.
   키나 서버를 지우거나 주소를 바꾸면 기존 호스트와 연결을 끊고 해당 쿠키를 지웁니다. 같은 호스트의 다른 포트도 로그아웃됩니다.
 - 기록에 클립보드 글과 평범하게 친 글자는 없습니다. **호스트 이름 · 누른 단축키 · 앱의 경로**는 있으니 남에게 보내기
   전에 가려 주세요.
@@ -156,37 +173,40 @@ VPN 안에서만 쓰세요.
 
 ```json
 {"servers": [
-  {"name": "작업실", "address": "https://my-mac.example.ts.net:7443/", "pinned": true},
+  {"name": "작업실", "address": "https://my-mac.example.ts.net:7453/", "pinned": true},
   {"name": "노트북", "address": "my-pc.example.ts.net", "kind": "windows", "languageKey": "lang1"}
 ]}
 ```
 
 `kind` 는 `mac` · `windows`, `languageKey` 는 `auto` · `control-option-space` · `control-space` · `lang1` · `caps-lock` 입니다.
 
-## 원본과 고친 것
+## cokactail-viewer에서 고친 것
 
-원본은 Seungtae Kim([kstost](https://github.com/kstost)) 님의
-[kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)이고, 커밋
-[`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be)(버전 1.0.10)에서 이어받았습니다. 원본의 커밋
+이 앱은 Seungtae Kim([kstost](https://github.com/kstost)) 님의
+[kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)를 커밋
+[`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be)(버전 1.0.10)에서 이어받은 것입니다. cokactail-viewer의 커밋
 이력을 이 저장소에 그대로 두었습니다. 원저작자가 이 수정본을 보증하거나 지원하지 않습니다.
 
-바름클라우드(Bareum Cloud)가 **2026년 12월 23일**에 고쳤습니다.
+바름클라우드(Bareum Cloud)가 **2026년 12월 23일**부터 고치고 있습니다. 1.2.2까지 크게 바뀐 것은 다음과 같습니다.
 
 - 서버 목록이 시작 화면입니다. 고정한 서버와 최근 접속이 보이고, 켤 때 저절로 연결하지 않습니다.
 - 앱을 끝내지 않고 연결을 끊어 목록으로 돌아갈 수 있습니다. 연결마다 웹 화면을 새로 만듭니다.
 - 한/영 전환에 쓸 키는 서버마다 정합니다.
-- 주소에 든 접속 코드를 주소와 나누고, 주소와 함께 저장하지 않습니다.
+- 주소에 든 접속 코드를 주소와 나누고, 주소와 함께 저장하지 않습니다. 원하면 키체인에 따로 저장합니다.
+- 서버 목록에 각 서버가 켜져 있는지 표시합니다.
+- 원격 Mac에서 Caps Lock을 길게 누르면 대문자를 고정합니다.
+- Bareum Remote의 포트를 알아보고, Bareum Remote에서 고른 기기를 이 앱으로 엽니다.
 - 앱이 실행 중인 Mac 자신에게는 연결하지 않습니다.
 - 영상과 입력 채널이 모두 준비되었을 때만 키를 보냅니다.
 - 웹 화면의 전체 화면을 끄고 창 전체 화면만 씁니다.
 - 앱은 한 번에 하나만 실행됩니다.
-- 앱 이름 · 아이콘 · 식별자 · 자료 폴더를 원본과 나누었습니다.
+- 앱 이름 · 아이콘 · 식별자 · 자료 폴더를 cokactail-viewer와 나누었습니다.
 
 전체 목록은 [CHANGELOG.ko.md](CHANGELOG.ko.md)([영어](CHANGELOG.md)), 저작권 표시는 [NOTICE](NOTICE)에 있습니다.
 
 ## 이름
 
-Bareum Remote Viewer 는 독립된 프로젝트입니다. **TailRemote · CokacRemote · Tailscale 과 관계가 없으며, 그쪽의 보증이나
+Bareum Remote Viewer 와 [Bareum Remote](https://github.com/bareum-cloud/remote)는 바름클라우드가 만듭니다. **TailRemote · CokacRemote · Tailscale 과 관계가 없으며, 그쪽의 보증이나
 지원을 받지 않습니다.** 이 이름들은 각 소유자의 것이고, 무엇과 함께 쓸 수 있는지 설명하려고만 적었습니다. 자세한
 내용은 [TRADEMARKS.md](TRADEMARKS.md)에 있습니다.
 
@@ -197,10 +217,10 @@ Bareum Remote Viewer 는 독립된 프로젝트입니다. **TailRemote · CokacR
 
 ## 라이선스
 
-원본과 같은 [GNU Affero General Public License v3.0](LICENSE)입니다. 빌드한 앱의 `Contents/Resources/` 에
+cokactail-viewer와 같은 [GNU Affero General Public License v3.0](LICENSE)입니다. 빌드한 앱의 `Contents/Resources/` 에
 `LICENSE` 와 `NOTICE` 가 함께 들어갑니다.
 
-### 원본 무보증 고지
+### cokactail-viewer의 무보증 고지
 
 > CokacRemote Viewer is provided free of charge, "AS IS", without warranty of any kind, either express or implied. The software may contain bugs, errors, security vulnerabilities, or other defects and is not guaranteed to operate correctly, reliably, or securely under all circumstances.
 >

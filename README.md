@@ -2,12 +2,19 @@
 
 [한국어](README.ko.md)
 
-A macOS app that connects to a computer running a **TailRemote** or **CokacRemote** host and, while the
+A macOS app that connects to a Mac running [Bareum Remote](https://github.com/bareum-cloud/remote) and, while the
 remote screen is in front, sends **every key** to it. `⌘Tab`, `⌘Space`, `⌘Q` and the other system shortcuts
-act on the remote computer, not on your Mac.
+act on the remote computer, not on your Mac. It also works with **TailRemote** and **CokacRemote** hosts.
 
 The picture, sound, clipboard, file transfer and settings come from the host's own web page, which the app
 shows in its window. The app is a viewer only: the computer you want to control needs its own host software.
+
+| Where the other computer is | Can you connect? |
+|---|---|
+| On the same router (LAN) | Yes, with the host's LAN / VPN address |
+| On the same VPN | Yes, with the host's LAN / VPN address |
+| On the same Tailscale network, anywhere | Yes, with the host's Tailscale address |
+| Elsewhere on the internet, without a VPN or Tailscale | **No.** There is no relay server. Do not open the host's port to the internet instead |
 
 This is a modified version of [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer), under the
 same license (AGPL-3.0). See [Origin and changes](#origin-and-changes).
@@ -25,8 +32,10 @@ cd remote-viewer
 ./build.sh
 ```
 
-This makes `build/Bareum Remote Viewer.app`. If upgrading, quit the earlier app and move
-`Bareum Remote.app` out of Applications before copying the new app there. To return to 1.1.0,
+This makes `build/Bareum Remote Viewer.app`. Copy it to Applications.
+
+**Upgrading from 1.1.0.** Version 1.1.0 of this viewer was called `Bareum Remote.app`, which is now the name of the
+host app. Quit the old viewer and move it out of Applications before copying the new app there. To return to 1.1.0,
 quit both apps and run this from the repository before opening the earlier app. It saves the current list
 as `servers.1.2-*.json` and replaces `auto` with `control-option-space` in the active list.
 
@@ -41,14 +50,15 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 
 ## First connection
 
-1. **Set up the computer you want to control.** Follow the [TailRemote host setup](https://github.com/LewisOrton/tailremote#quick-start)
-   or [CokacRemote host setup](https://github.com/kstost/cokactail#download), then open the host app and copy the
+1. **Set up the computer you want to control.** On a Mac, install [Bareum Remote](https://github.com/bareum-cloud/remote), open it
+   and press **Copy Link**. You can also use a [TailRemote host](https://github.com/LewisOrton/tailremote#quick-start)
+   (also for Windows and Linux) or a [CokacRemote host](https://github.com/kstost/cokactail#download); copy the
    address shown in its window. For a Tailscale address, both computers must be on the same Tailscale network,
    with [HTTPS certificates enabled](https://tailscale.com/docs/how-to/set-up-https-certificates) for that network.
    CokacRemote uses Tailscale addresses only.
-2. **Type that address** in the field at the top of Bareum Remote Viewer and press **연결** (Connect). If the address
+2. **Paste that address** in the field at the top of Bareum Remote Viewer and press **Connect**. If the address
    contains an access code (`/t/CODE` or `?token=`), the app enters the code for you. To keep the server in the list, use
-   **서버 추가…** (Add server) instead, then double-click the entry. Paste a code or link into **Access Key** in Add Server or Edit Server
+   **Add Server…** instead, then double-click the entry. Paste a code or link into **Access Key** in Add Server or Edit Server
    to save the code separately. Check the source shown below the field, since links from other addresses are accepted.
    Use Show to inspect the key, or Remove followed by Save to delete it.
 3. **Allow Accessibility** when the app asks. It connects by itself once the permission is on.
@@ -56,26 +66,32 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 
 | Host | What it asks for | Where to find it |
 |---|---|---|
+| **Bareum Remote**, either address | An access code. Its owner can turn this off for Tailscale | The **Access Code** card in the Bareum Remote window. The LAN / VPN link already contains the code |
 | TailRemote, **LAN / VPN** address | An access code | The six characters after `/t/` in the address shown in the TailRemote window on the computer you want to control |
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-The viewer fills the TailRemote form once for a matching server ID, scheme, host and port. A new link in the
+The viewer fills the Bareum Remote or TailRemote form once for a matching server ID, scheme, host and port. A new link in the
 top field takes priority. If the host rejects a saved code, the editor opens and automatic entry stops.
 Signing in manually with a different code on a listed server offers to save it.
 
 Older TailRemote addresses use a 32-character code. If the address contains `?token=`, enter the full code after it.
 
-You can also paste the whole LAN / VPN address into TailRemote's sign-in field. The app fills in the code when
-it can read a single code and the pasted address matches the scheme, host and port of the current connection.
+You can also paste the whole LAN / VPN address into the sign-in field of Bareum Remote or TailRemote. The app fills in
+the code when it can read a single code and the pasted address matches the scheme, host and port of the current connection.
 Otherwise it leaves the field unchanged and shows a message.
+
+**Opening from Bareum Remote.** If Bareum Remote also runs on this Mac, its **Other Devices** tab can open a device in this
+viewer. The viewer accepts only a Tailscale name with port 7453 or 7443. It asks before it opens an address that is not
+in your list or replaces a connection. Click the remote screen once to start typing.
 
 ### Addresses
 
 | You type | The app opens |
 |---|---|
-| `my-mac.example.ts.net` | `https`, port 7443 |
+| `my-mac.example.ts.net:7453` | `https` (Bareum Remote) |
 | `my-mac.example.ts.net:7443` | `https` (TailRemote) |
+| `my-mac.example.ts.net` | `https`, port 7443. **For Bareum Remote, add `:7453`** |
 | `192.0.2.10:7454` | `http` (Bareum Remote LAN) |
 | `192.0.2.10:7444` | `http` (the LAN / VPN mode of TailRemote) |
 | `https://my-mac.example.ts.net` | Exactly that (port 443) |
@@ -90,12 +106,12 @@ The app refuses to connect to the Mac it runs on, because every key would come b
 
 - Keys go to the remote computer, so use the **mouse** for the toolbar and the menus of this app. In full
   screen, move the pointer to the top edge.
-- **연결 끊기** (Disconnect) in the toolbar returns to the server list.
+- **Disconnect** in the toolbar returns to the server list.
 - **`⌃⌥⇧⌘⎋`** (Control + Option + Shift + Command + Escape) gives the keyboard back to your Mac and hides the app.
-- If the connection screen says 「연결이 시작되지 않았습니다」 (The connection did not start), allow Local Network
+- If the connection screen says "The connection did not start", allow Local Network
   access if prompted or check **System Settings → Privacy & Security → Local Network**. Then click
-  **새로고침** (Reload) in the toolbar.
-- If the picture freezes after connecting, choose **보기 → 영상 다시 표시** (View → Show video again).
+  **Reload** in the toolbar.
+- If the picture freezes after connecting, choose **View → Show Video Again**.
 - A short **Caps Lock** press switches between Korean and English on the remote computer. Choose the key it sends for
   each server. The Mac default, **Caps Lock**, uses Control + Option + Space until the host reports Caps Lock support.
   **Send Raw Caps Lock** sends the Caps Lock key itself. Windows defaults to Lang1.
@@ -121,8 +137,8 @@ The check uses `GET /api/status` without cookies and accepts plain HTTP for addr
 
 | Permission | Why |
 |---|---|
-| **Accessibility** (손쉬운 사용) | macOS handles shortcuts such as `⌘Tab` before any app sees them. Only an app with this permission can take them first. Without it the app shows the server list but does not connect |
-| **Local Network** (로컬 네트워크) | The app requests this the first time it shows the server list after launch. If macOS 15 or later prompts you, allow access to connect to computers on your local network. You can change it in System Settings → Privacy & Security → Local Network |
+| **Accessibility** | macOS handles shortcuts such as `⌘Tab` before any app sees them. Only an app with this permission can take them first. Without it the app shows the server list but does not connect. On macOS 27 this screen is called **System & App Protection Override** |
+| **Local Network** | The app requests this the first time it shows the server list after launch. If macOS 15 or later prompts you, allow access to connect to computers on your local network. You can change it in System Settings → Privacy & Security → Local Network |
 
 Both are in System Settings → Privacy & Security.
 
@@ -160,7 +176,8 @@ while the app is in the background.
 - Saved access keys and rejection flags live in this Mac’s file-based login keychain. The self-signed build lacks an
   app access group for the data protection keychain. The file keychain trusts only the creating app by default
   and must be unlocked. Codes are kept out of the server list, its backups and the app log.
-- Even if you decline to save a key, TailRemote’s `tr_direct` sign-in cookie contains the code for up to a year.
+- Even if you decline to save a key, the host's sign-in cookie stays on this Mac. TailRemote’s `tr_direct` cookie contains
+  the code itself for up to a year. Bareum Remote's cookie holds a value derived from the code for up to 30 days.
   Removing a key or server, or changing its address, disconnects from the old host and clears that cookie.
   Other ports on the same host are signed out too.
 - The log has no clipboard text and no ordinary typing. It does have **host names, shortcuts you pressed, and
@@ -170,7 +187,7 @@ while the app is in the background.
 
 ```json
 {"servers": [
-  {"name": "Studio", "address": "https://my-mac.example.ts.net:7443/", "pinned": true},
+  {"name": "Studio", "address": "https://my-mac.example.ts.net:7453/", "pinned": true},
   {"name": "Laptop", "address": "my-pc.example.ts.net", "kind": "windows", "languageKey": "lang1"}
 ]}
 ```
@@ -184,12 +201,15 @@ The original is [kstost/cokactail-viewer](https://github.com/kstost/cokactail-vi
 [`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be) (version 1.0.10). The original commit
 history is kept in this repository. The original author does not endorse or support this version.
 
-Bareum Cloud (바름클라우드) modified it on **23 December 2026**:
+Bareum Cloud (바름클라우드) has modified it since **23 December 2026**. The main changes up to version 1.2.2:
 
 - A server list is the start screen, with pinned and recent servers. The app no longer connects on launch.
 - You can disconnect and go back to the list without quitting. Each connection gets a new web view.
 - The keyboard shortcut sent for Korean/English switching is configurable per server.
-- An access code inside an address is separated from it and is not saved with it.
+- An access code inside an address is separated from it and is not saved with it. It can be saved in the keychain instead.
+- The list shows whether each server is on.
+- Holding Caps Lock locks uppercase typing on a remote Mac.
+- Bareum Remote's ports are recognised, and Bareum Remote can open a device in this app.
 - The app refuses to connect to the Mac it runs on.
 - Keys are sent only while the picture and the input channel are both ready.
 - Page full screen is off; the window's own full screen is used.
@@ -200,7 +220,7 @@ Bareum Cloud (바름클라우드) modified it on **23 December 2026**:
 
 ## Names
 
-Bareum Remote Viewer is an independent project. It is **not affiliated with, endorsed by or supported by TailRemote,
+Bareum Remote Viewer and [Bareum Remote](https://github.com/bareum-cloud/remote) are made by Bareum Cloud. This project is **not affiliated with, endorsed by or supported by TailRemote,
 CokacRemote or Tailscale**. Those names belong to their owners and appear here only to say what the app works
 with. See [TRADEMARKS.md](TRADEMARKS.md).
 
