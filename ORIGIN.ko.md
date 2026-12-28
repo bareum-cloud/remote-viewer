@@ -47,7 +47,7 @@ git과 파일, 공개 GitHub 저장소에서 2026년 12월 29일에 확인한 �
 
 ### 파일
 
-이 문서를 더한 커밋을 기준으로, cokactail-viewer `2adb4be`와 견주어 69개를 만들고 17개를 고치고 2개를 지웠습니다.
+`INSTALL.md`를 더한 커밋을 기준으로, cokactail-viewer `2adb4be`와 견주어 71개를 만들고 17개를 고치고 2개를 지웠습니다.
 
 **새로 만든 것**
 
@@ -57,7 +57,7 @@ git과 파일, 공개 GitHub 저장소에서 2026년 12월 29일에 확인한 �
 - `scripts/make-icon.swift`, `scripts/rollback-list.swift`, `scripts/swap-app.c`, `scripts/upstream-check.sh`
 - `Packaging/AppIcon.icns`, `Packaging/Credits.html`, `Packaging/app.env`
 - `.github/`: 4개
-- `CHANGELOG.md`, `CHANGELOG.ko.md`, `CONTRIBUTING.md`, `NOTICE`, `ORIGIN.md`, `ORIGIN.ko.md`, `README.ko.md`, `SECURITY.md`, `TRADEMARKS.md`
+- `CHANGELOG.md`, `CHANGELOG.ko.md`, `CONTRIBUTING.md`, `INSTALL.md`, `INSTALL.ko.md`, `NOTICE`, `ORIGIN.md`, `ORIGIN.ko.md`, `README.ko.md`, `SECURITY.md`, `TRADEMARKS.md`
 
 **고친 것**
 

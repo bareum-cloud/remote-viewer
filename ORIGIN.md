@@ -48,7 +48,7 @@ The full list is in [CHANGELOG.md](CHANGELOG.md).
 
 ### Files
 
-Compared with cokactail-viewer `2adb4be`, as of the commit that adds this page: 69 files added, 17 modified, 2 deleted.
+Compared with cokactail-viewer `2adb4be`, as of the commit that adds `INSTALL.md`: 71 files added, 17 modified, 2 deleted.
 
 **Added**
 
@@ -58,7 +58,7 @@ Compared with cokactail-viewer `2adb4be`, as of the commit that adds this page: 
 - `scripts/make-icon.swift`, `scripts/rollback-list.swift`, `scripts/swap-app.c`, `scripts/upstream-check.sh`
 - `Packaging/AppIcon.icns`, `Packaging/Credits.html`, `Packaging/app.env`
 - `.github/`: 4 files
-- `CHANGELOG.md`, `CHANGELOG.ko.md`, `CONTRIBUTING.md`, `NOTICE`, `ORIGIN.md`, `ORIGIN.ko.md`, `README.ko.md`, `SECURITY.md`, `TRADEMARKS.md`
+- `CHANGELOG.md`, `CHANGELOG.ko.md`, `CONTRIBUTING.md`, `INSTALL.md`, `INSTALL.ko.md`, `NOTICE`, `ORIGIN.md`, `ORIGIN.ko.md`, `README.ko.md`, `SECURITY.md`, `TRADEMARKS.md`
 
 **Modified**
 

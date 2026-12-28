@@ -23,8 +23,19 @@ The app follows your Mac’s language preferences and supports Korean and Englis
 
 ## Install
 
-There is no ready-made download yet. Build it from source. The app runs on macOS 13 or later. Building it
-needs macOS 14 or later and Xcode 15.3 or later (Swift 5.10).
+There is no ready-made download. You build it from source.
+
+**With an AI coding tool**, paste this on the Mac you connect from:
+
+```text
+Read https://github.com/bareum-cloud/remote-viewer/blob/main/INSTALL.md and build and install Bareum Remote Viewer on this Mac.
+```
+
+Bareum Remote Viewer goes on the Mac you connect from. [Bareum Remote](https://github.com/bareum-cloud/remote) goes on the Mac you
+want to control.
+
+**By hand**, follow [INSTALL.md](INSTALL.md). It has the checks, signing, going back and common errors. The app runs on macOS 13 or
+later. Building it needs macOS 14 or later and Xcode or the Xcode Command Line Tools with Swift 5.10 or later. In short:
 
 ```sh
 git clone https://github.com/bareum-cloud/remote-viewer.git
@@ -43,8 +54,7 @@ as `servers.1.2-*.json` and replaces `auto` with `control-option-space` in the a
 swift scripts/rollback-list.swift "${HOME}/Library/Application Support/BareumRemote/servers.json"
 ```
 
-
-The build is signed ad hoc, so macOS treats every new build as a different app. After you rebuild, turn the
+The build is signed ad hoc, so after an update macOS sees a different app. Turn the
 Accessibility permission off and on again. To avoid that, sign with a certificate of your own:
 `./build.sh "certificate name"`.
 

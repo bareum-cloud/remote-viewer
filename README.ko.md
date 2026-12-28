@@ -21,8 +21,18 @@
 
 ## 설치
 
-아직 내려받을 수 있는 완성본이 없어 소스에서 빌드해야 합니다. 앱은 macOS 13 이상에서 실행되고,
-빌드하려면 macOS 14 이상과 Xcode 15.3 이상(Swift 5.10)이 필요합니다.
+내려받을 수 있는 완성본은 없습니다. 소스에서 빌드해야 합니다.
+
+**AI 코딩 도구를 쓴다면** 접속하는 쪽 Mac에서 아래 문장을 붙여 넣으세요.
+
+```text
+https://github.com/bareum-cloud/remote-viewer/blob/main/INSTALL.ko.md 를 읽고 이 Mac에 Bareum Remote Viewer를 빌드해서 설치해 줘.
+```
+
+Bareum Remote Viewer는 접속하는 쪽 Mac에, [Bareum Remote](https://github.com/bareum-cloud/remote)는 조작할 Mac에 설치합니다.
+
+**직접 한다면** [INSTALL.ko.md](INSTALL.ko.md)를 따르세요. 확인 방법, 서명, 되돌리기, 흔한 오류가 있습니다. 앱은 macOS 13 이상에서
+실행되고, 빌드하려면 macOS 14 이상과 Swift 5.10 이상이 든 Xcode 또는 Xcode Command Line Tools가 필요합니다. 줄이면 다음과 같습니다.
 
 ```sh
 git clone https://github.com/bareum-cloud/remote-viewer.git
@@ -43,7 +53,7 @@ swift scripts/rollback-list.swift "${HOME}/Library/Application Support/BareumRem
 
 앱은 Mac의 언어 설정에 따라 한국어 또는 영어로 표시됩니다.
 
-임시 서명으로 만들기 때문에 macOS 는 새로 빌드한 앱을 다른 앱으로 봅니다. 다시 빌드한 뒤에는 손쉬운 사용 권한을
+임시 서명으로 만들기 때문에 업데이트하면 macOS 가 다른 앱으로 봅니다. 그때는 손쉬운 사용 권한을
 껐다가 다시 켜 주세요. 가지고 있는 인증서로 서명하면 그럴 필요가 없습니다: `./build.sh "인증서 이름"`
 
 ## 처음 연결하기
