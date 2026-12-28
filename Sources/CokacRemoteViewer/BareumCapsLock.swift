@@ -78,6 +78,12 @@ final class BareumCapsLock {
         upstream.releaseHeldKeys(eatRest: eatRest).map(releaseLetter)
     }
 
+    func capsReleaseLogSuffix(for event: KeyRouter.Event, at timestamp: TimeInterval) -> String {
+        guard case .media(nxKey: KeyRouter.capsLockMediaKey, down: false, isRepeat: false) = event,
+              let press else { return "" }
+        return String(format: " held=%.3fs", timestamp - press.start)
+    }
+
     func route(_ event: KeyRouter.Event, flags: KeyRouter.Flags, timestamp: TimeInterval) -> KeyRouter.Outcome {
         let flags = flags.subtracting(.capsLock)
         switch event {

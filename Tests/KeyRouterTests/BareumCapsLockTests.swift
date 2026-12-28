@@ -1,3 +1,5 @@
+import AppKit
+import Darwin
 import XCTest
 @testable import CokacRemoteViewer
 
@@ -35,6 +37,90 @@ final class BareumCapsLockTests: XCTestCase {
         capture.openScreen()
         capture.setRemoteShowing(true)
         return capture
+    }
+
+    private enum Path: String {
+        case tapTicks, tapNanoseconds, app
+
+        func sendCaps(to capture: KeyCapture, down: Bool, ticks: UInt64, nanoseconds: UInt64) throws {
+            let state = down ? 0x0A : 0x0B
+            let event = try XCTUnwrap(NSEvent.otherEvent(
+                with: .systemDefined, location: .zero, modifierFlags: [],
+                timestamp: Double(nanoseconds) / 1_000_000_000, windowNumber: 0,
+                context: nil, subtype: 8, data1: (KeyRouter.capsLockMediaKey << 16) | (state << 8), data2: 0
+            ))
+            if self == .app {
+                XCTAssertTrue(capture.handleLocal(event))
+            } else {
+                let cgEvent = try XCTUnwrap(event.cgEvent)
+                cgEvent.timestamp = self == .tapTicks ? ticks : nanoseconds
+                XCTAssertEqual(cgEvent.type.rawValue, 14)
+                XCTAssertNil(capture.handle(type: cgEvent.type, event: cgEvent))
+            }
+        }
+    }
+
+    private func checkPresses(down: Path, up: Path) throws {
+        var timebase = mach_timebase_info_data_t()
+        XCTAssertEqual(mach_timebase_info(&timebase), KERN_SUCCESS)
+        for (duration, long) in [(UInt64(123_000_000), false), (996_000_000, true)] {
+            let capture = arm(Local(false))
+            capture.capsLockAvailable = true
+            XCTAssertTrue(capture.armed)
+            var sent: [LanguageKeyTests.Sent] = []
+            capture.onForward = { script, _ in sent.append(LanguageKeyTests.parse(script)) }
+
+            let startTicks = mach_absolute_time()
+            let startNanoseconds = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+            let ticksHeld = duration * UInt64(timebase.denom) / UInt64(timebase.numer)
+            try down.sendCaps(to: capture, down: true, ticks: startTicks, nanoseconds: startNanoseconds)
+            try up.sendCaps(to: capture, down: false, ticks: startTicks + ticksHeld,
+                            nanoseconds: startNanoseconds + duration)
+
+            let label = "\(down.rawValue) → \(up.rawValue), \(duration / 1_000_000)ms"
+            XCTAssertEqual(capture.capsLockOn, long, label)
+            XCTAssertEqual(sent.filter(\.down).map(\.code), long ? [] : ["ControlLeft", "AltLeft", "Space"], label)
+
+            let letter = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+            letter.timestamp = startTicks + ticksHeld
+            XCTAssertNil(capture.handle(type: letter.type, event: letter))
+            XCTAssertEqual(sent.last?.code, "KeyA", label)
+            XCTAssertEqual(sent.last?.caps, long, label)
+        }
+    }
+
+    func testCapsLockThroughMachTickTap() throws {
+        try checkPresses(down: .tapTicks, up: .tapTicks)
+    }
+
+    func testCapsLockThroughNanosecondTap() throws {
+        try checkPresses(down: .tapNanoseconds, up: .tapNanoseconds)
+    }
+
+    func testCapsLockFromTapToApp() throws {
+        try checkPresses(down: .tapTicks, up: .app)
+        try checkPresses(down: .tapNanoseconds, up: .app)
+    }
+
+    func testCapsLockFromAppToTap() throws {
+        try checkPresses(down: .app, up: .tapTicks)
+        try checkPresses(down: .app, up: .tapNanoseconds)
+    }
+
+    func testLetterThroughTapDuringAppCapsLockPress() throws {
+        let capture = arm(Local(false))
+        capture.capsLockAvailable = true
+        var sent: [LanguageKeyTests.Sent] = []
+        capture.onForward = { script, _ in sent.append(LanguageKeyTests.parse(script)) }
+
+        let startNanoseconds = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+        let startTicks = mach_absolute_time()
+        try Path.app.sendCaps(to: capture, down: true, ticks: 0, nanoseconds: startNanoseconds)
+        let letter = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+        letter.timestamp = startTicks + 1_000_000
+        XCTAssertNil(capture.handle(type: letter.type, event: letter))
+        XCTAssertEqual(sent.filter(\.down).map(\.code), ["ControlLeft", "AltLeft", "Space", "KeyA"])
+        XCTAssertEqual(sent.last?.caps, false)
     }
 
     func testRestoreEveryExitAndResnapshotOnNextCapture() {

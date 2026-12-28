@@ -410,7 +410,7 @@ final class KeyCapture: @unchecked Sendable {
 
     // MARK: - Event handling
 
-    fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? { // Bareum
         let pass = Unmanaged.passUnretained(event)
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if tapInstalled && appActive { discardTap(permissionGranted: trusted()) }
@@ -436,12 +436,12 @@ final class KeyCapture: @unchecked Sendable {
             routed = media
         }
 
-        return process(routed, flags: flags, viaApp: false, timestamp: Double(event.timestamp) / 1_000_000_000) ? nil : pass // Bareum
+        return process(routed, flags: flags, viaApp: false, timestamp: BareumEventTime.seconds(from: event.timestamp)) ? nil : pass // Bareum
     }
 
     /// A key event that reached this app instead of being consumed by the tap. True if it
     /// was taken (sent to the host or dropped) and must not be dispatched any further.
-    private func handleLocal(_ event: NSEvent) -> Bool {
+    func handleLocal(_ event: NSEvent) -> Bool { // Bareum
         let routed: KeyRouter.Event
         switch event.type {
         case .keyDown:
@@ -469,9 +469,10 @@ final class KeyCapture: @unchecked Sendable {
     func process(_ routed: KeyRouter.Event, flags: KeyRouter.Flags, viaApp: Bool = false, // Bareum
                  timestamp: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool { // Bareum
         guard appActive, verifyTap() else { return false }
+        let hold = router.capsReleaseLogSuffix(for: routed, at: timestamp) // Bareum
         let outcome = router.route(routed, flags: flags, timestamp: timestamp) // Bareum
         if shouldLog(routed, flags: flags) {
-            Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")")
+            Log.write("key \(routed) flags=0x\(String(flags.rawValue, radix: 16)) armed=\(armed) consume=\(outcome.consume) forwards=\(outcome.forwards.map { ($0.down ? "+" : "-") + $0.entry.code })\(viaApp ? " via=app" : "")\(hold)") // Bareum
         }
         for forward in outcome.forwards {
             send(forward)

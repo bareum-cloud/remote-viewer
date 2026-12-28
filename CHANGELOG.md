@@ -6,6 +6,10 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
+## 1.2.2 (build 19) – 2026-12-28
+
+- Fixed Caps Lock hold timing so a long press turns on uppercase lock on supported Mac connections.
+
 ## 1.2.2 (build 18) – 2026-12-28
 
 - Bareum Remote can open a device in Viewer. The request accepts only a Tailscale host name and
@@ -16,7 +20,7 @@ Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
   Caps Lock and paste. Connections started from the server list work as before.
 - No input goes to the remote computer while Viewer asks about switching. Cancel returns to the current connection.
 
-Known issue: holding Caps Lock does not turn on uppercase lock. It only switches between Korean and English.
+Known issue in this build: holding Caps Lock only switches between Korean and English. Fixed in build 19.
 
 ## 1.2.1 (build 17) – 2026-12-28
 
@@ -28,7 +32,7 @@ Known issue: holding Caps Lock does not turn on uppercase lock. It only switches
   short presses and other keyboard shortcuts still work.
 - This Mac's Caps Lock state is no longer sent to the remote computer.
 
-Known issue: holding Caps Lock does not turn on uppercase lock. It only switches between Korean and English.
+Known issue in this build: holding Caps Lock only switches between Korean and English. Fixed in build 19.
 
 ## 1.2.0 (build 16) – 2026-12-24
 

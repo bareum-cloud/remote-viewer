@@ -6,6 +6,10 @@ Bareum Remote Viewer가 원본 [kstost/cokactail-viewer](https://github.com/ksto
 날짜는 한국 시각입니다. 1.0.10까지는 원본의 버전이며, 원본의 변경 내용은
 [원본 배포 기록](https://github.com/kstost/cokactail-viewer/releases)에 있습니다.
 
+## 1.2.2 (build 19) – 2026-12-28
+
+- 지원하는 원격 Mac에 연결했을 때 Caps Lock을 길게 누르면 대문자 고정이 켜지도록 눌림 시간 계산을 고쳤습니다.
+
 ## 1.2.2 (build 18) – 2026-12-28
 
 ### 새 기능
@@ -22,13 +26,13 @@ Bareum Remote Viewer가 원본 [kstost/cokactail-viewer](https://github.com/ksto
 
 ### 알려진 문제
 
-- Caps Lock 을 길게 눌러도 대문자 고정이 켜지지 않고 한/영만 바뀝니다.
+- 이 빌드에서는 Caps Lock을 길게 눌러도 한/영만 바뀝니다. build 19에서 고쳤습니다.
 
 ## 1.2.1 (build 17) – 2026-12-28
 
 ### 새 기능
 
-- 원격 Mac에서 Caps Lock을 0.5초 이상 눌렀다 떼면 대문자를 고정하고, 다시 짧게 누르면 푸는 기능을 넣었습니다. 지금은 아래 「알려진 문제」 때문에 켜지지 않습니다.
+- 원격 Mac에서 Caps Lock을 0.5초 이상 눌렀다 떼면 대문자를 고정하고, 다시 짧게 누르면 푸는 기능을 넣었습니다. 이 빌드에서 대문자 고정이 켜지지 않는 문제는 build 19에서 고쳤습니다.
 - 대문자 고정이 켜져 있으면 화면 위쪽에 「대문자 고정 켜짐」을 표시하도록 했습니다.
 
 ### 바뀐 것
@@ -38,7 +42,7 @@ Bareum Remote Viewer가 원본 [kstost/cokactail-viewer](https://github.com/ksto
 
 ### 알려진 문제
 
-- Caps Lock 을 길게 눌러도 대문자 고정이 켜지지 않고 한/영만 바뀝니다.
+- 이 빌드에서는 Caps Lock을 길게 눌러도 한/영만 바뀝니다. build 19에서 고쳤습니다.
 - Caps Lock을 누른 채 다른 앱으로 옮기면 그 뒤에 이 Mac의 Caps Lock이 켜질 수 있습니다.
 
 ## 1.2.0 (build 16) – 2026-12-24
