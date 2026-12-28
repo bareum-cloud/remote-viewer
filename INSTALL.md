@@ -135,7 +135,7 @@ open "/Applications/Bareum Remote Viewer.app"
 sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 ```
 
-Expected: `1.2.2` or later, `signature ok`, and one line for the running app.
+Expected: `1.2.3` or later, `signature ok`, and one line for the running app.
 
 ## 7. What only the person can do
 

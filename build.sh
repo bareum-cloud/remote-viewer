@@ -41,6 +41,7 @@ cp "$bin_dir/CokacRemoteViewer" "$staged/Contents/MacOS/$EXECUTABLE"
 sed -e "s|@APP_NAME@|$APP_NAME|g" -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" \
     -e "s|@DATA_FOLDER@|$DATA_FOLDER|g" -e "s|@EXECUTABLE@|$EXECUTABLE|g" \
     -e "s|@OPEN_SCHEME@|$OPEN_SCHEME|g" \
+    -e "s|@VERSION@|$VERSION|g" -e "s|@BUILD_NUMBER@|$BUILD_NUMBER|g" \
     Packaging/Info.plist > "$staged/Contents/Info.plist"
 plutil -lint -s "$staged/Contents/Info.plist"
 if grep -q '<string>@' "$staged/Contents/Info.plist"; then

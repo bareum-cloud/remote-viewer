@@ -81,6 +81,6 @@ commit messages. Use these:
 **Developer ID Application** certificate and a stored `notarytool` profile, and stops with an error without them.
 It sends the DMG to Apple for notarization and publishes nothing. `scripts/make-dmg.sh --help` explains the settings.
 
-1. Raise both versions in `Packaging/Info.plist` and update `CHANGELOG.md`.
+1. Raise `VERSION` and `BUILD_NUMBER` in `Packaging/app.env` and update both changelogs.
 2. Commit, then run `scripts/make-dmg.sh`.
 3. Follow the commands it prints at the end.

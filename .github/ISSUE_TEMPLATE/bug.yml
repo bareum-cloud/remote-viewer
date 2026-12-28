@@ -31,7 +31,7 @@ body:
     attributes:
       label: App version / 앱 버전
       description: App menu → About Bareum Remote Viewer. 앱 메뉴 → 「Bareum Remote Viewer 정보」에 있습니다.
-      placeholder: 1.2.2 (19)
+      placeholder: 1.2.3 (20)
     validations:
       required: true
   - type: input
@@ -45,7 +45,7 @@ body:
     id: host
     attributes:
       label: Host program, its version and its system / 호스트 프로그램 · 버전 · 운영체제
-      placeholder: Bareum Remote 1.2.2, macOS 27.2
+      placeholder: Bareum Remote 1.2.3, macOS 27.2
     validations:
       required: true
   - type: textarea

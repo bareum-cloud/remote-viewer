@@ -6,6 +6,10 @@ Bareum Remote Viewer가 원본 [kstost/cokactail-viewer](https://github.com/ksto
 날짜는 한국 시각입니다. 1.0.10까지는 원본의 버전이며, 원본의 변경 내용은
 [원본 배포 기록](https://github.com/kstost/cokactail-viewer/releases)에 있습니다.
 
+## 1.2.3 (build 20) – 2026-12-29
+
+- 공개 문서를 고치고 자동 검사에서 Viewer 꾸러미의 라이선스, 고지, 버전을 확인하도록 했습니다. 접속 기능은 그대로입니다.
+
 ## 1.2.2 (build 19) – 2026-12-28
 
 - 지원하는 원격 Mac에 연결했을 때 Caps Lock을 길게 누르면 대문자 고정이 켜지도록 눌림 시간 계산을 고쳤습니다.

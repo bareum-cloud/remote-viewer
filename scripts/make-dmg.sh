@@ -35,7 +35,6 @@ fail() { echo "error: $*" >&2; exit 1; }
 cd "$(dirname "$0")/.."
 # shellcheck source=Packaging/app.env
 source Packaging/app.env
-plist=Packaging/Info.plist
 
 # ---- 1. Checks, before anything slow ----
 [[ "$(uname -s)" == Darwin ]] || fail "this script must run on a Mac"
@@ -47,10 +46,10 @@ if [[ -n "$(git status --porcelain)" ]]; then
     fail "there are uncommitted changes. A release must match a commit, so commit them first"
 fi
 
-version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
-build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "the version in $plist must look like 1.2.3 (got: $version)"
-[[ "$build" =~ ^[0-9]+$ ]] || fail "CFBundleVersion in $plist must be a whole number (got: $build)"
+version="$VERSION"
+build="$BUILD_NUMBER"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "VERSION in Packaging/app.env must look like 1.2.3 (got: $version)"
+[[ "$build" =~ ^[0-9]+$ ]] || fail "BUILD_NUMBER in Packaging/app.env must be a whole number (got: $build)"
 grep -q "^## $version " CHANGELOG.md || fail "CHANGELOG.md has no section for $version"
 
 # git@github.com:owner/name.git and https://github.com/owner/name.git -> owner/name

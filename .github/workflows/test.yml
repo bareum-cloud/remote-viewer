@@ -37,5 +37,9 @@ jobs:
         run: ./build.sh
       - name: The app carries its license and notice
         run: |
-          cmp LICENSE "build/Bareum Remote.app/Contents/Resources/LICENSE"
-          cmp NOTICE "build/Bareum Remote.app/Contents/Resources/NOTICE"
+          cmp LICENSE "build/Bareum Remote Viewer.app/Contents/Resources/LICENSE"
+          cmp NOTICE "build/Bareum Remote Viewer.app/Contents/Resources/NOTICE"
+          source Packaging/app.env
+          plist="build/Bareum Remote Viewer.app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          test "$(plutil -extract CFBundleVersion raw "$plist")" = "$BUILD_NUMBER"

@@ -6,6 +6,10 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
+## 1.2.3 (build 20) – 2026-12-29
+
+- Updated the public documentation and fixed the CI checks for the license, notice and version in the Viewer bundle. Connection behavior is unchanged.
+
 ## 1.2.2 (build 19) – 2026-12-28
 
 - Fixed Caps Lock hold timing so a long press turns on uppercase lock on supported Mac connections.

@@ -12,12 +12,15 @@ final class BareumOpenRequestTests: XCTestCase {
     func testSchemeAndVersion() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let env = try String(contentsOf: root.appendingPathComponent("Packaging/app.env"))
-        XCTAssertTrue(env.contains("OPEN_SCHEME=\"\(scheme)\""))
+        XCTAssertTrue(env.contains("OPEN_SCHEME=\"\(scheme)\"")) // Bareum
+        XCTAssertTrue(env.contains("VERSION=\"1.2.3\"")) // Bareum
+        XCTAssertTrue(env.contains("BUILD_NUMBER=\"20\"")) // Bareum
         let template = try String(contentsOf: root.appendingPathComponent("Packaging/Info.plist"))
         let data = Data(template.replacingOccurrences(of: "@OPEN_SCHEME@", with: scheme).utf8)
         let info = try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
         XCTAssertEqual(BareumOpenRequest.scheme(in: info), scheme)
-        XCTAssertEqual(info["CFBundleShortVersionString"] as? String, "1.2.2")
+        XCTAssertEqual(info["CFBundleShortVersionString"] as? String, "@VERSION@") // Bareum
+        XCTAssertEqual(info["CFBundleVersion"] as? String, "@BUILD_NUMBER@") // Bareum
     }
 
     func testOnlyRemoteHTTPSOrigins() throws {

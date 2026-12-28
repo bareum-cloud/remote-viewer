@@ -43,6 +43,7 @@ Versions 1.0.0 to 1.0.10 are cokactail-viewer's own. Ours start at 1.1.0.
 | 1.2.0 | 24 December 2026 | Based on cokactail-viewer 1.0.10. The name Bareum Remote Viewer. Access keys saved in the keychain, server status in the list, Korean and English text, and Bareum Remote's ports |
 | 1.2.1 | 28 December 2026 | Holding Caps Lock locks uppercase typing on a remote Mac. This Mac's Caps Lock state is put back afterwards |
 | 1.2.2 | 28 December 2026 | Bareum Remote can open a device in this app, with a question first and a click before typing starts. Build 19 fixes the Caps Lock hold |
+| 1.2.3 | 29 December 2026 | Updated public documentation and automated checks for the Viewer bundle. Connection behavior is unchanged |
 
 The full list is in [CHANGELOG.md](CHANGELOG.md).
 
