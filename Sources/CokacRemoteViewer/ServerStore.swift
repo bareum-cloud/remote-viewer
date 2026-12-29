@@ -85,7 +85,11 @@ final class ServerStore {
     /// 깨진 파일을 옆으로 옮겼으면 그 이름. 화면이 한 번 알린다.
     private(set) var setAside: String?
     private(set) var migrationFailed = false // Bareum
-    private(set) var listAvailable = false // Bareum
+    private enum ListState { case loaded, missing, unreadable }
+    private var listState = ListState.unreadable
+    var listAvailable: Bool {
+        listState == .loaded || (listState == .missing && restoreState.status != .blocked)
+    }
     private var contents = Contents()
     private var locked = false
 
@@ -175,33 +179,37 @@ final class ServerStore {
             throw Problem.cannotSave
         }
         contents = next
-        listAvailable = true // Bareum
+        listState = .loaded // Bareum
         onChange?()
     }
 
-    func requireLoadedList() throws { // Bareum
-        guard !listAvailable else { return }
+    func requireLoadedList(existing: Bool = false) throws { // Bareum
+        guard listState != .loaded else { return }
         load()
-        guard listAvailable else { throw AccessRestore.Problem.unfinished }
-        onChange?()
+        guard listState == .loaded || (!existing && listState == .missing) else {
+            throw AccessRestore.Problem.unfinished
+        }
+        if listState == .loaded { onChange?() }
     }
 
     private func load() {
         let data: Data
-        do {
-            data = try Data(contentsOf: file)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+        listState = .unreadable
+        let result = readSaved {
+            try savedData(at: file).map { (try JSONDecoder().decode(Contents.self, from: $0), $0) }
+        }
+        switch result {
+        case let .value(pair):
+            (contents, data) = pair
+        case .missing:
             checkMissingList() // Bareum
             return
-        } catch {
+        case let .unreadable(error) where error is DecodingError:
+            moveAside()
+            return
+        case let .unreadable(error):
             locked = true
             Log.write("server list not read: \((error as NSError).domain) \((error as NSError).code)")
-            return
-        }
-        do {
-            contents = try JSONDecoder().decode(Contents.self, from: data)
-        } catch {
-            moveAside()
             return
         }
         setAside = nil
@@ -209,10 +217,10 @@ final class ServerStore {
         migrationFailed = false
         if contents.formatVersion == nil {
             migrateLegacyList()
-            listAvailable = !migrationFailed
+            if !migrationFailed { listState = .loaded }
             return
         }
-        listAvailable = true
+        listState = .loaded
         // 손으로 넣은 파일의 권한과 주소에 든 코드를 여기서 바로잡는다.
         do {
             if try encoded(contents) != data { try write(contents) }
@@ -227,10 +235,10 @@ final class ServerStore {
             // 깨진 목록을 옮긴 뒤 다시 시작해도 빈 목록으로 읽지 않는다.
             let names = try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
             setAside = names.sorted().last { $0.hasPrefix("servers.broken-") && $0.hasSuffix(".json") }
-            listAvailable = setAside == nil
+            if setAside == nil { listState = .missing }
             locked = false
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            listAvailable = true
+            listState = .missing
             locked = false
         } catch {
             locked = true

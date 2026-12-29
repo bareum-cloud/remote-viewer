@@ -180,6 +180,45 @@ final class AccessRestoreTests: XCTestCase {
         }
     }
 
+    // 저장 상태 표 — 목록 값은 복구, 없음은 기존 서버 변경 때 보류, 못 읽음은 항상 보류한다.
+    func testMissingListDefersExistingReplacementEvenAfterDecision() throws {
+        let point = try XCTUnwrap(restoredSnapshots().last)
+        let (first, vault, recovery) = try point.reopen(file)
+        let decided = try XCTUnwrap(capture(first, vault) { _ = recovery.recover() }.first)
+        for snapshot in [point, decided] {
+            let url = file
+            let store = ServerStore(file: url), codes = RestoreFixture()
+            codes.journal = snapshot.journal
+            codes.values = snapshot.values
+            let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+            XCTAssertEqual(restore.recover(), .blocked)
+            XCTAssertTrue(codes.journal == snapshot.journal && codes.values == snapshot.values)
+            XCTAssertThrowsError(try store.addRecent(a.address))
+            XCTAssertThrowsError(try store.save(b))
+            try PrivateFile.write(snapshot.list, to: url)
+            XCTAssertEqual(restore.recover(), .undone)
+            try assertRestored(store, codes)
+        }
+    }
+
+    // 복원 기록 값은 되돌림, 없음은 정상, 못 읽음은 쓰기 없이 보류한다.
+    func testMissingListWithOnlyAdditionsAndBrokenJournal() throws {
+        let store = ServerStore(file: file), codes = RestoreFixture()
+        let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+        XCTAssertEqual(restore.recover(), .clean)
+        let broken = Data("{".utf8)
+        codes.journal = broken
+        XCTAssertEqual(restore.recover(), .blocked)
+        XCTAssertThrowsError(try store.addRecent(a.address))
+        XCTAssertTrue(codes.journal == broken)
+        codes.journal = try JSONEncoder().encode(RestoreJournal(changes: [
+            .init(server: a, added: true, before: nil, code: nil)
+        ]))
+        XCTAssertEqual(restore.recover(), .undone)
+        XCTAssertNil(codes.journal)
+        try store.save(a)
+    }
+
     func testUnreadableListDefersRecoveryAcrossLaunches() throws {
         let snapshot = try XCTUnwrap(restoredSnapshots().last)
         let url = file

@@ -28,15 +28,24 @@ extension AccessRestore {
     func recover() -> RestoreState.Status {
         let state = store.restoreState
         do {
-            guard try codes.hasJournal() else {
+            let result = readSaved { () throws -> RestoreJournal? in
+                guard try codes.hasJournal() else { return nil }
+                guard let data = try codes.readJournal() else { throw Problem.unfinished }
+                return try JSONDecoder().decode(RestoreJournal.self, from: data)
+            }
+            var journal: RestoreJournal
+            switch result {
+            case let .value(record): journal = record
+            case .missing:
                 state.status = .clean
                 state.affected = nil
                 return .clean
+            case let .unreadable(error):
+                state.affected = nil
+                throw error
             }
-            guard let data = try codes.readJournal() else { throw Problem.unfinished }
-            var journal = try JSONDecoder().decode(RestoreJournal.self, from: data)
             state.affected = Set(journal.changes.map { $0.server.id })
-            try store.requireLoadedList()
+            try store.requireLoadedList(existing: journal.changes.contains { !$0.added })
             if journal.decisions == nil {
                 journal.decisions = try journal.changes.map(decide)
                 try codes.putJournal(JSONEncoder().encode(journal))
