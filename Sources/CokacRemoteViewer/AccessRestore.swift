@@ -54,6 +54,7 @@ struct AccessRestore {
 
     private func checkReady() throws {
         guard status != .blocked, try !codes.hasJournal() else { throw Problem.unfinished }
+        try store.requireLoadedList()
     }
 
     func backup() throws -> AccessBackup {

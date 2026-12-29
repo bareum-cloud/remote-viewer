@@ -21,6 +21,7 @@ enum Strings {
 
     static let lockFailure = text("앱의 단일 실행 잠금을 열지 못했습니다.\n", "Could not acquire the single-instance lock.\n")
     static let cannotSave = text("서버 목록을 저장하지 못했습니다. 디스크 여유 공간과 폴더 권한을 확인해 주세요.", "Could not save the server list. Check available disk space and folder permissions.")
+    static let listUnavailable = text("서버 목록을 읽지 못했습니다. 파일과 폴더 권한을 확인해 주세요.", "Could not read the server list. Check the file and folder permissions.")
     static let accessibilityRequired = text("손쉬운 사용 권한이 필요합니다", "Accessibility permission is required")
     static let openSettings = text("시스템 설정 열기", "Open System Settings")
     static let cancel = text("취소", "Cancel")

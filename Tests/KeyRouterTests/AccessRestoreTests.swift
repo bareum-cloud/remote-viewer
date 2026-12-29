@@ -180,6 +180,58 @@ final class AccessRestoreTests: XCTestCase {
         }
     }
 
+    func testUnreadableListDefersRecoveryAcrossLaunches() throws {
+        let snapshot = try XCTUnwrap(restoredSnapshots().last)
+        let url = file
+        try PrivateFile.write(Data("{".utf8), to: url)
+        for _ in 0..<2 {
+            let store = ServerStore(file: url), codes = RestoreFixture()
+            codes.journal = snapshot.journal
+            codes.values = snapshot.values
+            let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+            XCTAssertEqual(restore.recover(), .blocked)
+            XCTAssertEqual(codes.journal, snapshot.journal)
+            XCTAssertEqual(codes.values, snapshot.values)
+            XCTAssertThrowsError(try store.addRecent(b.address))
+        }
+        let (store, codes, restore) = try snapshot.reopen(url)
+        XCTAssertEqual(restore.recover(), .undone)
+        try assertRestored(store, codes)
+    }
+
+    func testUnreadableListIsNotAnEmptyBackupOrRestoreTarget() throws {
+        let url = file
+        try PrivateFile.write(Data("{".utf8), to: url)
+        let store = ServerStore(file: url), codes = RestoreFixture()
+        let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+        XCTAssertEqual(restore.recover(), .clean)
+        XCTAssertThrowsError(try restore.backup())
+        XCTAssertThrowsError(try restore.preview(backup([a])))
+        let emptyURL = file
+        try PrivateFile.write(Data(#"{"servers":[]}"#.utf8), to: emptyURL)
+        let empty = AccessRestore(store: ServerStore(file: emptyURL), codes: codes, access: AccessLedger())
+        XCTAssertTrue(try empty.backup().rows.isEmpty)
+        XCTAssertEqual(try empty.preview(backup([a])).additions, 1)
+    }
+
+    func testReadErrorKeepsListInPlaceAndRecoveryCanRetry() throws {
+        let snapshot = try XCTUnwrap(restoredSnapshots().last)
+        let url = file
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let store = ServerStore(file: url), codes = RestoreFixture()
+        codes.journal = snapshot.journal
+        codes.values = snapshot.values
+        let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+        XCTAssertEqual(restore.recover(), .blocked)
+        XCTAssertNil(store.setAside)
+        XCTAssertEqual(codes.journal, snapshot.journal)
+        XCTAssertEqual(codes.writes, 0)
+        try FileManager.default.moveItem(at: url, to: url.deletingLastPathComponent().appendingPathComponent("kept"))
+        try PrivateFile.write(snapshot.list, to: url)
+        XCTAssertEqual(restore.recover(), .undone)
+        try assertRestored(store, codes)
+    }
+
     func testOldVersionChangesAndCodeOnlyComparison() throws {
         let last = try XCTUnwrap(restoredSnapshots().last)
         let (store, codes, restore) = try last.reopen(file)

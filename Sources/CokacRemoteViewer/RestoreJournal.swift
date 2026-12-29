@@ -36,6 +36,7 @@ extension AccessRestore {
             guard let data = try codes.readJournal() else { throw Problem.unfinished }
             var journal = try JSONDecoder().decode(RestoreJournal.self, from: data)
             state.affected = Set(journal.changes.map { $0.server.id })
+            try store.requireLoadedList()
             if journal.decisions == nil {
                 journal.decisions = try journal.changes.map(decide)
                 try codes.putJournal(JSONEncoder().encode(journal))

@@ -101,6 +101,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         list.show(servers: store.servers, recent: store.recent)
         if let name = store.setAside {
             list.showMessage(Strings.listReadFailure(name)) // Bareum
+        } else if !store.listAvailable && !store.migrationFailed {
+            list.showMessage(Strings.listUnavailable) // Bareum
         }
         if store.migrationFailed { list.showMessage(ServerStore.Problem.cannotSave.localizedDescription) } // Bareum
         refresh()
