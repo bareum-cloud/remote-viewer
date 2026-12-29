@@ -88,10 +88,10 @@ final class ServerStore {
     /// 깨진 파일을 옆으로 옮겼으면 그 이름. 화면이 한 번 알린다.
     private(set) var setAside: String?
     private(set) var migrationFailed = false // Bareum
-    private enum ListState { case loaded, missing, unreadable }
+    private enum ListState { case loaded, missing, setAside, unreadable }
     private var listState = ListState.unreadable
     var listAvailable: Bool {
-        listState == .loaded || (listState == .missing && restoreState.status != .blocked)
+        listState == .loaded || ((listState == .missing || listState == .setAside) && restoreState.status != .blocked)
     }
     private var contents = Contents()
     private var locked = false
@@ -206,12 +206,13 @@ final class ServerStore {
         onChange?()
     }
 
-    func requireLoadedList(existing: Bool = false) throws { // Bareum
+    func requireLoadedList(existing: Bool = false, allowSetAside: Bool = false) throws { // Bareum
         // 기존 서버를 되돌릴 때는 처음 읽은 뒤 사라지거나 달라진 목록도 확인한다.
         guard existing || listState != .loaded else { return }
         let previous = contents
         load()
-        guard listState == .loaded || (!existing && listState == .missing) else {
+        let empty = listState == .missing || (allowSetAside && listState == .setAside)
+        guard listState == .loaded || (!existing && empty) else {
             throw AccessRestore.Problem.unfinished
         }
         if contents.servers != previous.servers || contents.recent != previous.recent { onChange?() }
@@ -264,18 +265,23 @@ final class ServerStore {
 
     private func checkMissingList() { // Bareum
         do {
-            // 깨진 목록을 옮긴 뒤 다시 시작해도 빈 목록으로 읽지 않는다.
             let names = try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path)
-            setAside = names.sorted().last { $0.hasPrefix("servers.broken-") && $0.hasSuffix(".json") }
-            if setAside == nil { listState = .missing }
-            locked = false
+            let name = names.sorted().last { $0.hasPrefix("servers.broken-") && $0.hasSuffix(".json") }
+            startEmptyList(setAside: name)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            listState = .missing
-            locked = false
+            startEmptyList()
         } catch {
             locked = true
             Log.write("server list folder not read: \((error as NSError).domain) \((error as NSError).code)")
         }
+    }
+
+    private func startEmptyList(setAside name: String? = nil) {
+        contents = Contents()
+        setAside = name
+        listState = name == nil ? .missing : .setAside
+        locked = false
+        migrationFailed = false
     }
 
     private func migrateLegacyList() { // Bareum
@@ -305,8 +311,7 @@ final class ServerStore {
         let name = "servers.broken-\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(4)).json"
         do {
             try FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(name))
-            setAside = name
-            locked = false
+            startEmptyList(setAside: name)
             Log.write("server list unreadable, moved to \(name)")
         } catch {
             // 옮기지 못한 파일을 빈 목록으로 덮어쓰지 않는다.

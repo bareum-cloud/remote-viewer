@@ -54,7 +54,8 @@ struct AccessRestore {
 
     private func checkReady() throws {
         guard status != .blocked, try !codes.hasJournal() else { throw Problem.unfinished }
-        try store.requireLoadedList()
+        // 새 작업은 옮겨 둔 목록에서 시작할 수 있다. 복원 기록을 되돌릴 때는 옮겨 둔 목록을 믿지 않는다.
+        try store.requireLoadedList(allowSetAside: true)
     }
 
     func backup() throws -> AccessBackup {

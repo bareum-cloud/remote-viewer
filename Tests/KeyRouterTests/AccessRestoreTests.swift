@@ -439,19 +439,70 @@ final class AccessRestoreTests: XCTestCase {
         try assertRestored(store, codes)
     }
 
-    func testUnreadableListIsNotAnEmptyBackupOrRestoreTarget() throws {
+    func testListSetAsideIsAnEmptyBackupAndRestoreTarget() throws {
+        let broken = Data("{".utf8)
+        let incoming = try backup([a])
+        for reopen in [false, true] {
+            let url = file
+            try PrivateFile.write(broken, to: url)
+            let first = ServerStore(file: url)
+            let name = try XCTUnwrap(first.setAside)
+            let aside = url.deletingLastPathComponent().appendingPathComponent(name)
+            let store = reopen ? ServerStore(file: url) : first
+            let codes = RestoreFixture()
+            let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+            XCTAssertEqual(restore.recover(), .clean)
+            XCTAssertTrue(store.listAvailable)
+            XCTAssertTrue(try restore.backup().rows.isEmpty)
+            let plan = try restore.preview(incoming)
+            XCTAssertEqual(plan.additions, 1)
+            try restore.apply(plan)
+            let saved = try XCTUnwrap(ServerStore(file: url).server(address: a.address))
+            XCTAssertTrue(try codes.get(saved)?.code == "restored")
+            XCTAssertNil(codes.journal)
+            XCTAssertEqual(try Data(contentsOf: aside), broken)
+        }
+    }
+
+    func testListSetAsideDoesNotClearAnAdditionsOnlyJournal() throws {
         let url = file
         try PrivateFile.write(Data("{".utf8), to: url)
-        let store = ServerStore(file: url), codes = RestoreFixture()
-        let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
-        XCTAssertEqual(restore.recover(), .clean)
-        XCTAssertThrowsError(try restore.backup())
-        XCTAssertThrowsError(try restore.preview(backup([a])))
-        let emptyURL = file
-        try PrivateFile.write(Data(#"{"servers":[]}"#.utf8), to: emptyURL)
-        let empty = AccessRestore(store: ServerStore(file: emptyURL), codes: codes, access: AccessLedger())
-        XCTAssertTrue(try empty.backup().rows.isEmpty)
-        XCTAssertEqual(try empty.preview(backup([a])).additions, 1)
+        let journal = try JSONEncoder().encode(RestoreJournal(changes: [
+            .init(server: a, added: true, before: nil, code: "restored"),
+        ]))
+        let incoming = try backup([b])
+        for _ in 0..<2 {
+            let store = ServerStore(file: url), codes = RestoreFixture()
+            codes.journal = journal
+            let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+            XCTAssertNotNil(store.setAside)
+            XCTAssertThrowsError(try restore.preview(incoming))
+            XCTAssertEqual(restore.recover(), .blocked)
+            XCTAssertThrowsError(try restore.preview(incoming))
+            XCTAssertEqual(codes.journal, journal)
+            XCTAssertEqual(codes.writes, 0)
+        }
+    }
+
+    func testUnmovableOrUnreadableListIsNotARestoreTarget() throws {
+        let broken = Data("{".utf8)
+        let url = file
+        let folder = url.deletingLastPathComponent()
+        try PrivateFile.write(broken, to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        let unreadable = file
+        try FileManager.default.createDirectory(at: unreadable, withIntermediateDirectories: true)
+        let incoming = try backup([a])
+        for file in [url, unreadable] {
+            let store = ServerStore(file: file), codes = RestoreFixture()
+            let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+            XCTAssertNil(store.setAside)
+            XCTAssertFalse(store.listAvailable)
+            XCTAssertThrowsError(try restore.preview(incoming))
+            XCTAssertNil(codes.journal)
+        }
+        XCTAssertEqual(try Data(contentsOf: url), broken)
     }
 
     func testReadErrorKeepsListInPlaceAndRecoveryCanRetry() throws {
