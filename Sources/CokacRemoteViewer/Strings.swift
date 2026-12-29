@@ -299,6 +299,21 @@ extension Strings {
         text("접속 코드가 저장되지 않은 서버: ", "No saved access code: ", korean: korean) + names.joined(separator: ", ")
     }
 
+    static func backupOmissions(_ backup: AccessBackup, korean: Bool = korean) -> String {
+        var unsaved = [String](), rejected = [String]()
+        for row in backup.rows where row.code == nil {
+            if backup.rejectedAddresses.contains(row.address) { rejected.append(row.name) }
+            else { unsaved.append(row.name) }
+        }
+        var lines = unsaved.isEmpty ? [] : [backupMissing(unsaved, korean: korean)]
+        if !rejected.isEmpty {
+            let names = rejected.joined(separator: ", ")
+            lines.append(text("\(names) 서버가 거절한 접속 코드는 백업에서 제외합니다.",
+                              "The backup excludes access codes rejected by \(names).", korean: korean))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     static func restoreDetail(additions: Int, fills: Int, korean: Bool = korean) -> String {
         text("새 서버 \(additions)개를 추가하고, 이미 있는 서버 \(fills)개의 없거나 틀린 접속 코드를 채웁니다. 다른 서버는 바꾸지 않습니다.",
              "Adds \(count(additions, "new server")) and fills in missing or incorrect access codes for \(count(fills, "existing server")). Other servers stay as they are.",

@@ -20,15 +20,25 @@ struct AccessBackup: Equatable, Sendable {
     }
 
     let rows: [Row]
+    // 거절 여부는 백업 전 안내에만 쓴다. 파일과 쓰기 검증의 비교 대상은 서버와 코드뿐이다.
+    private(set) var rejectedAddresses = Set<String>()
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.rows == rhs.rows }
+
     var missingNames: [String] { rows.filter { $0.code == nil }.map(\.name) }
     var codeCount: Int { rows.count - missingNames.count }
 
     init(servers: [Server], codes: AccessCodeStore) throws {
+        var rejected = Set<String>()
         try self.init(rows: servers.map { server in
-            let record = try codes.get(server)
+            var record = try codes.get(server)
+            if record?.confirmedRejection == true {
+                rejected.insert(server.address)
+                record = nil
+            }
             return Row(name: server.name, address: server.address, kind: server.kind, languageKey: server.languageKey,
-                       pinned: server.pinned, code: record?.confirmedRejection == true ? nil : record?.code)
+                       pinned: server.pinned, code: record?.code)
         })
+        rejectedAddresses = rejected
     }
 
     init(rows: [Row]) throws {

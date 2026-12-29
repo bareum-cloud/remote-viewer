@@ -52,6 +52,24 @@ final class AccessBackupTests: XCTestCase {
         XCTAssertThrowsError(try AccessBackup.open(Data(count: 1_048_577), password: key))
     }
 
+    func testBackupExplainsRejectedAndUnsavedCodesSeparately() async throws {
+        let codes = MemoryAccessCodes()
+        let other = Server(name: "B", address: "https://other.example/")
+        var rejected = AccessCode("excluded", rejected: true)
+        rejected.definite = true
+        codes.put(rejected, for: server)
+        let backup = try AccessBackup(servers: [server, other], codes: codes)
+        XCTAssertEqual(Strings.backupOmissions(backup, korean: true),
+                       "접속 코드가 저장되지 않은 서버: B\nA 서버가 거절한 접속 코드는 백업에서 제외합니다.")
+        XCTAssertEqual(Strings.backupOmissions(backup, korean: false),
+                       "No saved access code: B\nThe backup excludes access codes rejected by A.")
+        XCTAssertEqual(backup.codeCount, 0)
+        try await backup.write(to: file, password: password)
+        let saved = try await AccessBackup.read(from: file, password: password)
+        XCTAssertEqual(saved.rows.map(\.name), ["A", "B"])
+        XCTAssertTrue(saved.rows.allSatisfy { $0.code == nil })
+    }
+
     func testRejectedMissingAndFailedReads() throws {
         let codes = FaultStore()
         let b = Server(name: "B", address: "https://example.org:444/")
@@ -61,6 +79,8 @@ final class AccessBackupTests: XCTestCase {
         codes.memory.put(AccessCode("included", rejected: true), for: b)
         let backup = try AccessBackup(servers: [server,b], codes: codes)
         XCTAssertEqual(backup.missingNames, ["A"])
+        XCTAssertEqual(Strings.backupOmissions(backup, korean: true), "A 서버가 거절한 접속 코드는 백업에서 제외합니다.")
+        XCTAssertEqual(Strings.backupOmissions(backup, korean: false), "The backup excludes access codes rejected by A.")
         XCTAssertEqual(backup.codeCount, 1)
         codes.fault = .read
         XCTAssertThrowsError(try AccessBackup(servers: [server,b], codes: codes))

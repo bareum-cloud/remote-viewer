@@ -216,14 +216,14 @@ final class BackupSheet: TransferSheet {
         title.stringValue = Strings.backupTitle
         detail.stringValue = Strings.backupDetail(servers: backup.rows.count, codes: backup.codeCount)
         action.title = Strings.backUp
-        missing.stringValue = Strings.backupMissing(backup.missingNames)
-        missing.isHidden = backup.missingNames.isEmpty
+        missing.stringValue = Strings.backupOmissions(backup)
+        missing.isHidden = missing.stringValue.isEmpty
         missing.textColor = .secondaryLabelColor
         missing.preferredMaxLayoutWidth = Self.width
         // 서버가 많아도 창이 화면보다 커지지 않게 한다. 다 보려면 마우스를 올린다.
         missing.maximumNumberOfLines = 4
         missing.cell?.truncatesLastVisibleLine = true
-        missing.toolTip = backup.missingNames.joined(separator: "\n")
+        missing.toolTip = missing.stringValue
         for view in [missing, first.1, second.1] { body.addArrangedSubview(view) }
         window.initialFirstResponder = password
         fit()
