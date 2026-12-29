@@ -86,4 +86,46 @@ final class AccessBackupTests: XCTestCase {
         XCTAssertThrowsError(try AccessBackup(servers: [server,b], codes: codes))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
+
+    func testCreatingBackupIdentifiesInvalidSavedFieldsWithoutTheirValues() throws {
+        let store = ServerStore(file: file.deletingLastPathComponent().appendingPathComponent("servers.json"))
+        let codes = MemoryAccessCodes()
+        let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+        let sample = "sample invalid"
+        try store.save(server)
+        codes.put(AccessCode(sample), for: server)
+        XCTAssertThrowsError(try restore.backup()) { error in
+            XCTAssertEqual(TransferSheet.text(for: error, restore), error.localizedDescription)
+            self.assertValidationMessage(error,
+                korean: "「A」 서버에 저장된 접속 코드의 형식이 올바르지 않아 백업할 수 없습니다.",
+                english: "Cannot create the backup because the saved access code for “A” has an invalid format.")
+        }
+        codes.put(nil, for: server)
+        var other = Server(name: "B", address: "https://other.example/")
+        other.address += "t/synthetic"
+        try store.save(other)
+        XCTAssertThrowsError(try restore.backup()) { error in
+            self.assertValidationMessage(error,
+                korean: "「B」 서버에 저장된 주소의 형식이 올바르지 않아 백업할 수 없습니다.",
+                english: "Cannot create the backup because the saved address for “B” has an invalid format.")
+        }
+    }
+
+    func testCreatingBackupIdentifiesDuplicateAddress() throws {
+        let duplicate = Server(name: "B", address: server.address)
+        XCTAssertThrowsError(try AccessBackup(servers: [server, duplicate], codes: MemoryAccessCodes())) { error in
+            self.assertValidationMessage(error,
+                korean: "「B」 서버의 주소가 다른 서버와 같아 백업할 수 없습니다.",
+                english: "Cannot create the backup because “B” has the same address as another server.")
+        }
+    }
+
+    private func assertValidationMessage(_ error: Error, korean: String, english: String, line: UInt = #line) {
+        XCTAssertEqual(error.localizedDescription, Strings.korean ? korean : english, line: line)
+        guard let row = error as? AccessBackup.InvalidRow else {
+            return XCTFail("서버 목록 검사 오류가 필요합니다.", line: line)
+        }
+        XCTAssertEqual(Strings.backupInvalidRow(row, korean: true), korean, line: line)
+        XCTAssertEqual(Strings.backupInvalidRow(row, korean: false), english, line: line)
+    }
 }

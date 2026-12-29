@@ -6,6 +6,14 @@ import Security
 struct AccessBackup: Equatable, Sendable {
     enum Problem: Error { case wrongFile, newer, damaged, shortPassword, encryption }
 
+    struct InvalidRow: LocalizedError {
+        enum Reason { case address, duplicateAddress, code }
+        let name: String
+        let reason: Reason
+
+        var errorDescription: String? { Strings.backupInvalidRow(self) }
+    }
+
     struct Row: Codable, Equatable, Sendable {
         let name: String
         let address: String
@@ -44,9 +52,15 @@ struct AccessBackup: Equatable, Sendable {
     init(rows: [Row]) throws {
         var addresses = Set<String>()
         for row in rows {
-            guard let parsed = HostAddress.parse(row.address), parsed.originText == row.address,
-                  addresses.insert(parsed.originText).inserted, row.code.map(AccessDraft.valid) ?? true
-            else { throw Problem.damaged }
+            guard HostAddress.parse(row.address)?.originText == row.address else {
+                throw InvalidRow(name: row.name, reason: .address)
+            }
+            guard addresses.insert(row.address).inserted else {
+                throw InvalidRow(name: row.name, reason: .duplicateAddress)
+            }
+            if let code = row.code, !AccessDraft.valid(code) {
+                throw InvalidRow(name: row.name, reason: .code)
+            }
         }
         self.rows = rows
     }

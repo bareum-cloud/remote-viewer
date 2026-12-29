@@ -289,6 +289,23 @@ extension Strings {
     static let restoreUndone = text("끝나지 않은 복원을 되돌렸습니다. 백업에서 다시 복원할 수 있습니다.",
                                     "An unfinished restore was undone. You can restore from the backup again.")
 
+    static func backupInvalidRow(_ row: AccessBackup.InvalidRow, korean: Bool = korean) -> String {
+        switch row.reason {
+        case .address:
+            return text("「\(row.name)」 서버에 저장된 주소의 형식이 올바르지 않아 백업할 수 없습니다.",
+                        "Cannot create the backup because the saved address for “\(row.name)” has an invalid format.",
+                        korean: korean)
+        case .duplicateAddress:
+            return text("「\(row.name)」 서버의 주소가 다른 서버와 같아 백업할 수 없습니다.",
+                        "Cannot create the backup because “\(row.name)” has the same address as another server.",
+                        korean: korean)
+        case .code:
+            return text("「\(row.name)」 서버에 저장된 접속 코드의 형식이 올바르지 않아 백업할 수 없습니다.",
+                        "Cannot create the backup because the saved access code for “\(row.name)” has an invalid format.",
+                        korean: korean)
+        }
+    }
+
     static func backupDetail(servers: Int, codes: Int, korean: Bool = korean) -> String {
         text("서버 \(servers)개와 접속 코드 \(codes)개를 담습니다. 이 파일과 암호가 있으면 누구나 이 컴퓨터들에 접속할 수 있습니다. 암호를 잊으면 파일을 열 수 없습니다.",
              "Includes \(count(servers, "server")) and \(count(codes, "access code")). Anyone with this file and its password can connect to these computers. The file cannot be opened without the password.",
