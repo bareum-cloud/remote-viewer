@@ -80,7 +80,7 @@ final class AccessLimit {
         guard save(at: current) else { return nil }
         let recent = history.entries[host] ?? []
         let retry = history.blocked[host]?.timeIntervalSince(current) ?? 0
-        let recovery = history.recoveryUntil?.timeIntervalSince(current) ?? 0
+        let recovery = history.recoveryDelay(for: host, at: current)
         let wait = recent.count < 3 ? 0 : recent[recent.count - 3].sent.addingTimeInterval(AccessLimitHistory.window).timeIntervalSince(current)
         return max(0, retry, wait, recovery)
     }
@@ -101,7 +101,8 @@ final class AccessLimit {
         if history.entries[host]?.isEmpty == true { history.entries[host] = nil }
     }
 
-    func finish(_ id: UUID, address: String, _ outcome: AccessOutcome, retryAfter: TimeInterval? = nil) {
+    func finish(_ id: UUID, address: String, _ outcome: AccessOutcome, manual: Bool = false,
+                retryAfter: TimeInterval? = nil) {
         guard let parsed = HostAddress.parse(address) else { return }
         let host = parsed.host
         let time = now()
@@ -113,8 +114,7 @@ final class AccessLimit {
         }
         if outcome == .accepted || outcome == .verified {
             if let recent = history.entries[host], let index = recent.firstIndex(where: { $0.id == id }) {
-                // 복구 대기 중에는 직접 입력한 시도만 시작할 수 있다.
-                history.recoveryUntil = nil
+                if manual { history.recover(host) }
                 let older = recent[...index].filter { $0.address != parsed.originText }
                 let remaining = older + recent.dropFirst(index + 1)
                 history.entries[host] = remaining.isEmpty ? nil : remaining

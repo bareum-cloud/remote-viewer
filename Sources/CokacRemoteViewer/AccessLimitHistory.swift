@@ -14,11 +14,24 @@ struct AccessLimitHistory: Codable {
 
     // 손상된 기록을 대신하는 대기 기한도 저장해 재시작 때 처음부터 기다리지 않는다.
     var recoveryUntil: Date?
+    var recoveredHosts: Set<String>?
+
+    func recoveryDelay(for host: String, at time: Date) -> TimeInterval {
+        guard let recoveryUntil, recoveredHosts?.contains(host) != true else { return 0 }
+        return recoveryUntil.timeIntervalSince(time)
+    }
+
+    mutating func recover(_ host: String) {
+        guard recoveryUntil != nil else { return }
+        if recoveredHosts == nil { recoveredHosts = [] }
+        recoveredHosts?.insert(host)
+    }
 
     mutating func prune(at time: Date) -> Bool {
         var changed = false
         if let recoveryUntil, recoveryUntil <= time {
             self.recoveryUntil = nil
+            recoveredHosts = nil
             changed = true
         }
         for (host, all) in entries {

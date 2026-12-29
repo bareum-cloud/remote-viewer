@@ -215,7 +215,8 @@ final class AccessLedger {
     func complete(_ attempt: AccessAttempt, _ outcome: AccessOutcome, live: Server?,
                   codes: AccessCodeStore, retryAfter: TimeInterval? = nil) -> Action {
         active.remove(attempt.id)
-        limit.finish(attempt.id, address: attempt.origin, outcome, retryAfter: retryAfter)
+        limit.finish(attempt.id, address: attempt.origin, outcome, manual: attempt.source == .manual,
+                     retryAfter: retryAfter)
         var reason = "skipped stale"
         defer { log("access \(attempt.source) \(outcome.rawValue) \(reason)") }
         guard attempt.server != nil else {

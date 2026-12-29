@@ -253,6 +253,35 @@ final class AccessPolicyTests: XCTestCase {
         }
     }
 
+    func testBrokenHistoryOnlyReleasesTheHostThatSucceededManually() throws {
+        var clock = Date(timeIntervalSinceReferenceDate: 10_000)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/limits.json")
+        let codes = MemoryAccessCodes()
+        codes.put(AccessCode("sample"), for: server)
+        let other = "https://other.example/"
+        try PrivateFile.write(Data("{".utf8), to: file)
+        func open() -> AccessLedger { AccessLedger(limitFile: file, now: { clock }, uptime: { 0 }) }
+        var ledger = open()
+        func wait(_ address: String) -> TimeInterval? {
+            ledger.delay(server: nil, origin: address, kind: .single, link: "sample", codes: codes)
+        }
+        XCTAssertEqual(wait(server.address), 60)
+        clock.addTimeInterval(10)
+        let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: nil, kind: .single,
+                                              manual: "sample", codes: codes, origin: other))
+        _ = ledger.complete(sent, .verified, live: nil, codes: codes)
+        XCTAssertEqual(wait("https://other.example:444/"), 0)
+        XCTAssertEqual(wait(server.address), 50)
+        clock.addTimeInterval(49)
+        ledger = open()
+        XCTAssertEqual(wait(other), 0)
+        XCTAssertEqual(wait(server.address), 1)
+        XCTAssertTrue(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes) == nil)
+        clock.addTimeInterval(1)
+        XCTAssertEqual(wait(server.address), 0)
+        XCTAssertNotNil(ledger.begin(sessionID: 3, document: "c", server: server, kind: .single, codes: codes))
+    }
+
     func testEquivalentLinkRespectsRejectionAndManualSuccessMatches() throws {
         let codes = MemoryAccessCodes(), ledger = AccessLedger()
         codes.put(AccessCode("AB01YZ", rejected: true), for: server)
