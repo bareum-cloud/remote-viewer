@@ -76,7 +76,7 @@ struct AccessRestore {
             if let existing = store.server(address: row.address) {
                 guard let value = row.code else { continue }
                 let old = try codes.get(existing)
-                guard old?.code != value else { continue }
+                guard !AccessCode.equivalent(old?.code, value) else { continue }
                 changes.append(.init(server: existing, added: false, before: old, code: value))
             } else {
                 changes.append(.init(server: row.server, added: true, before: nil, code: row.code))

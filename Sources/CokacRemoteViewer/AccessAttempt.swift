@@ -131,7 +131,7 @@ final class AccessLedger {
             guard let record = try codes.get(server), let saved = kind.submitted(record.code) else {
                 return link == nil ? nil : wait
             }
-            if let link, kind.submitted(link) != saved { return wait }
+            if let link, !AccessCode.equivalent(kind.submitted(link), saved) { return wait }
             return retryDelay(record, wait: wait)
         } catch {
             storageFailed(server, pause: link != nil, error: error)
@@ -172,7 +172,7 @@ final class AccessLedger {
             let before = record
             let saved = record.flatMap { kind.submitted($0.code) }
             guard let token = direct ?? saved else { return nil }
-            let matches = source == .saved || (saved != nil && kind.submitted(token) == saved)
+            let matches = source == .saved || (saved != nil && AccessCode.equivalent(kind.submitted(token), saved))
             let matchingRecord = matches ? record : nil
             if let matchingRecord, source != .manual, retryDelay(matchingRecord, wait: 0) != 0 { return nil }
             guard reserve() else { return nil }

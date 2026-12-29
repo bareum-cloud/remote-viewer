@@ -253,6 +253,18 @@ final class AccessPolicyTests: XCTestCase {
         }
     }
 
+    func testEquivalentLinkRespectsRejectionAndManualSuccessMatches() throws {
+        let codes = MemoryAccessCodes(), ledger = AccessLedger()
+        codes.put(AccessCode("AB01YZ", rejected: true), for: server)
+        XCTAssertNil(ledger.delay(server: server, origin: server.address, kind: .single, link: "aboiyz", codes: codes))
+        XCTAssertTrue(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, link: "ab01yz", codes: codes) == nil)
+        let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
+                                             manual: "ab-olyz", codes: codes))
+        XCTAssertTrue(sent.matches)
+        XCTAssertEqual(ledger.complete(sent, .verified, live: server, codes: codes), .none)
+        XCTAssertTrue(codes.get(server) == AccessCode("AB01YZ"))
+    }
+
     func testUnavailableAttemptHistoryPreventsAutomaticSend() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let file = directory.appendingPathComponent("access-limits.json")

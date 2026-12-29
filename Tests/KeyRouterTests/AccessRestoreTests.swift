@@ -219,6 +219,32 @@ final class AccessRestoreTests: XCTestCase {
         try store.save(a)
     }
 
+    func testReceiverShortCodeEquivalenceAndExactLongCodes() throws {
+        let (_, codes, restore) = try setup()
+        for (local, other, same) in [("AB01YZ", "ab01yz", true), ("ab-oiyz", "AB01YZ", true),
+                                     ("ab0lyz", "ab-oiyz", true), ("ABU1YZ", "abu1yz", false),
+                                     ("abcdef0123456789abcdef0123456789", "ABCDEF0123456789ABCDEF0123456789", false)] {
+            codes.values[a.accessAccount] = AccessCode(local)
+            let plan = try restore.preview(backup([a], code: other))
+            XCTAssertEqual(plan.conflicts, same ? 0 : 1)
+            XCTAssertEqual(plan.fills, 0)
+        }
+    }
+
+
+    func testRecoveryComparesShortCodeBeforeAndAfterDecision() throws {
+        for decided in [false, true] {
+            let (_, codes, restore) = try setup()
+            let change = RestoreJournal.Change(server: a, added: false, before: original, code: "AB01YZ")
+            var journal = RestoreJournal(changes: [change])
+            if decided { journal.decisions = [.init(action: .replace, from: change.code, to: original.code)] }
+            codes.journal = try JSONEncoder().encode(journal)
+            codes.values[a.accessAccount] = AccessCode("ab-oiyz")
+            XCTAssertEqual(restore.recover(), .undone)
+            XCTAssertTrue(codes.values[a.accessAccount] == original)
+        }
+    }
+
     func testUnreadableListDefersRecoveryAcrossLaunches() throws {
         let snapshot = try XCTUnwrap(restoredSnapshots().last)
         let url = file

@@ -16,7 +16,9 @@ struct RestoreJournal: Codable {
         let to: String?
 
         // 이전 앱의 접속으로 거절이나 미결 표시만 달라질 수 있다.
-        func matches(_ code: String?) -> Bool { code == from || code == to }
+        func matches(_ code: String?) -> Bool {
+            AccessCode.equivalent(code, from) || AccessCode.equivalent(code, to)
+        }
     }
 
     let changes: [Change]
@@ -86,10 +88,10 @@ extension AccessRestore {
         let server = change.server
         let current = store.server(id: server.id)
         let code = try codes.get(server)?.code
-        if change.added, current == server, code == nil || code == change.code {
+        if change.added, current == server, code == nil || AccessCode.equivalent(code, change.code) {
             return .init(action: .remove, from: code, to: nil)
         }
-        if !change.added, current?.address == server.address, code == change.code {
+        if !change.added, current?.address == server.address, AccessCode.equivalent(code, change.code) {
             return .init(action: .replace, from: code, to: change.before?.code)
         }
         return .init(action: .keep, from: code, to: code)
