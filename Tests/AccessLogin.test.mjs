@@ -207,3 +207,24 @@ test('automatic limits use Retry-After and preserve verification', async () => {
     assert.equal(await result,expected);
   }
 });
+
+test('the countdown leaves input enabled and clears on typing or reservation', () => {
+  for (const typing of [true,false]) {
+    const p = fixture();
+    const notice = {textContent:''};
+    p.ids['bareum-login-help'] = {lastElementChild:notice};
+    const {doc,serial} = p.login.inspect();
+    p.login.countdown(doc,'waiting');
+    assert.equal(notice.textContent,'waiting');
+    assert.ok(!p.form.inert);
+    if (typing) {
+      const event = new Event('beforeinput');
+      Object.defineProperty(event,'target',{value:p.fields[0]});
+      p.window.dispatchEvent(event);
+      p.login.countdown(doc,'late');
+    }
+    assert.equal(p.login.reserve(doc,serial,'t'),!typing);
+    assert.equal(notice.textContent,'');
+    assert.equal(p.requests.length,0);
+  }
+});

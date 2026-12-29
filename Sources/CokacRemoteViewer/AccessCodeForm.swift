@@ -83,6 +83,7 @@ enum AccessCodeForm {
       const state = inspect(), box = previous;
       if (held || doc !== documentID || serial !== number || !state.ready || composing ||
           box.fields.some(f => f.value !== '')) return false;
+      notice('');
       held = {box,ticket};
       box.form.dataset.bareumTicket = ticket;
       box.form.inert = true;

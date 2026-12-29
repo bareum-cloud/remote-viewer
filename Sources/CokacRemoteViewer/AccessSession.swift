@@ -25,6 +25,7 @@ extension RemoteSession {
     }
 
     func prepareLogin() {
+        let wasWaiting = accessFlow.waiting != nil
         accessFlow.cancelWait()
         let state = loginState
         guard loginShowing, !accessFlow.used, !accessFlow.reserving, let document = loginDocument,
@@ -32,6 +33,7 @@ extension RemoteSession {
               let name = state?["kind"] as? String, let kind = AccessFormKind(rawValue: name) else { return }
         guard let owner, let delay = owner.access.delay(server: owner.loginServer(self), origin: origin.absoluteString,
                                                        kind: kind, link: code, codes: owner.codes) else {
+            if wasWaiting { showCountdown("", document: document) }
             loginSerial = serial
             return
         }
@@ -42,9 +44,7 @@ extension RemoteSession {
             }
             accessFlow.waiting = item
             let seconds = Int(min(ceil(delay), Double(Int32.max)))
-            webView.callAsyncJavaScript("window.bareumLogin?.countdown(doc, message)",
-                                        arguments: ["doc": document, "message": Strings.accessWait(seconds)],
-                                        in: nil, in: .page, completionHandler: nil)
+            showCountdown(Strings.accessWait(seconds), document: document)
             DispatchQueue.main.asyncAfter(deadline: .now() + min(1, delay), execute: item)
             return
         }
@@ -68,6 +68,12 @@ extension RemoteSession {
             }
             self.sendLogin(owner, attempt, ticket: ticket, kind: kind)
         }
+    }
+
+    private func showCountdown(_ message: String, document: String) {
+        webView.callAsyncJavaScript("window.bareumLogin?.countdown(doc, message)",
+                                    arguments: ["doc": document, "message": message],
+                                    in: nil, in: .page, completionHandler: nil)
     }
 
     private func sendLogin(_ owner: ViewerController, _ attempt: AccessAttempt, ticket: String, kind: AccessFormKind) {

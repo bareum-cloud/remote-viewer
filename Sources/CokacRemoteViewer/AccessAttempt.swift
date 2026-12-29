@@ -10,6 +10,11 @@ final class AccessFlow {
     var waiting: DispatchWorkItem?
     var started = false
 
+    func leave() {
+        cancelWait()
+        acceptedCode = nil
+    }
+
     func cancelWait() {
         waiting?.cancel()
         waiting = nil
@@ -134,8 +139,9 @@ final class AccessLedger {
     private func retryDelay(_ record: AccessCode, wait: TimeInterval) -> TimeInterval? {
         guard !record.rejected else { return nil }
         guard let pending = record.pending else { return wait }
-        guard (record.pendingCount ?? 1) < 2, !active.contains(pending) else { return nil }
-        return max(wait, (record.sentAt ?? limit.started).addingTimeInterval(60).timeIntervalSince(limit.now()))
+        guard (record.pendingCount ?? 1) < 2 else { return nil }
+        let remaining = (record.sentAt ?? limit.started).addingTimeInterval(60).timeIntervalSince(limit.now())
+        return max(wait, remaining, active.contains(pending) ? 1 : 0)
     }
 
     func begin(sessionID: Int, document: String, server: Server?, kind: AccessFormKind,
@@ -178,6 +184,10 @@ final class AccessLedger {
             storageFailed(server, pause: source != .saved, error: error)
             return withoutStorage()
         }
+    }
+
+    func finishedLeaving(_ flow: AccessFlow) {
+        if case let .automatic(id) = flow.use { active.remove(id) }
     }
 
     func abandon(_ ids: Dictionary<UUID, AccessAttempt>.Keys) {

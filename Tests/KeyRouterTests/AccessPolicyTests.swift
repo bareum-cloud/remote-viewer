@@ -102,6 +102,42 @@ final class AccessPolicyTests: XCTestCase {
         XCTAssertFalse(codes.get(server)?.confirmedRejection == true)
     }
 
+    func testNewSessionWaitsForUnfinishedRequestAndNeverRepeatsInFlight() throws {
+        var clock = Date()
+        let ledger = AccessLedger(now: { clock }), codes = MemoryAccessCodes()
+        codes.put(AccessCode("sample"), for: server)
+        func automatic() -> AccessAttempt? {
+            ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes)
+        }
+        let active = try XCTUnwrap(automatic())
+        XCTAssertEqual(ledger.delay(server: server, origin: server.address, kind: .single, link: nil, codes: codes), 60)
+        clock.addTimeInterval(61)
+        XCTAssertNil(automatic())
+        _ = ledger.complete(active, .unknown, live: server, codes: codes)
+        XCTAssertNotNil(automatic())
+    }
+
+    func testTwoFailuresThenLostResponseAndManualCancel() throws {
+        var clock = Date()
+        let ledger = AccessLedger(now: { clock }), codes = MemoryAccessCodes()
+        codes.put(AccessCode("sample"), for: server)
+        for _ in 0..<2 {
+            let wrong = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server,
+                                                    kind: .single, manual: "wrong", codes: codes))
+            _ = ledger.complete(wrong, .denied, live: server, codes: codes)
+        }
+        let lost = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: codes))
+        _ = ledger.complete(lost, .unknown, live: server, codes: codes)
+        clock.addTimeInterval(59)
+        XCTAssertNil(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes))
+        let item = DispatchWorkItem {}
+        let flow = AccessFlow()
+        flow.waiting = item
+        flow.cancelWait()
+        XCTAssertTrue(item.isCancelled)
+        XCTAssertNil(flow.waiting)
+    }
+
     func testHostLimitAndManualRecovery() throws {
         let codes = MemoryAccessCodes()
         var clock = Date()

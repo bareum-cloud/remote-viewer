@@ -199,8 +199,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         capsHost.reset(capture) // Bareum
         let hadPicture = remoteShowing
         remoteShowing = false
-        accessFlow.cancelWait() // Bareum
-        accessFlow.acceptedCode = nil // Bareum
+        accessFlow.leave() // Bareum
         loginShowing = false
         leaveCompletion = completion
         // 창에서 떼어 낸 뒤에도 정리가 끝날 때까지 웹 화면의 처리를 중단하지 않는다.
@@ -287,6 +286,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         webView.stopLoading()
         // 응답이 오지 않아도 기존 페이지는 내린다. 빈 화면을 기다리며 한도를 넘기지 않는다.
         if timedOut && webView.url != Self.blank { webView.load(URLRequest(url: Self.blank)) }
+        owner?.access.finishedLeaving(accessFlow) // Bareum
         done(leaveResult)
     }
 
@@ -328,6 +328,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                 if loginState?["password"] as? Bool == true { code = nil }
                 prepareLogin() // Bareum
             } else if wasLogin {
+                accessFlow.cancelWait() // Bareum
                 leaveLoginField()
             }
         case LoginHelp.editHandler: // Bareum
