@@ -626,6 +626,7 @@ final class ConnectingView: NSView {
         label.font = .preferredFont(forTextStyle: .title3)
         label.textColor = .secondaryLabelColor
         label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) // Bareum — 긴 이름이 창보다 넓은 화면을 만들지 않게 한다.
         let stack = NSStackView(views: [spinner, label])
         stack.orientation = .vertical
         stack.spacing = 14

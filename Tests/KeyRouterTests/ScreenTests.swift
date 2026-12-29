@@ -139,6 +139,18 @@ final class ScreenTests: XCTestCase {
         }
     }
 
+    func testLongNameDoesNotWidenTheConnectingScreen() {
+        let view = ConnectingView(frame: NSRect(x: 0, y: 0, width: 640, height: 420))
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        view.autoresizingMask = [.width, .height]
+        window.contentView!.addSubview(view)
+        view.show(name: String(repeating: "아주 긴 이름 ", count: 30))
+        window.setContentSize(NSSize(width: 640, height: 420))
+        window.layoutIfNeeded()
+        XCTAssertEqual(view.frame.width, 640)
+    }
+
     // MARK: - 그림으로 남기기
 
     /// `SHOTS_DIR=<폴더> swift test --filter ScreenTests/testDrawScreens` 로 PNG 를 만든다.
