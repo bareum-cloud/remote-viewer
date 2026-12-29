@@ -1,6 +1,7 @@
 import Foundation
 
 struct AccessLimitHistory: Codable {
+    static let window: TimeInterval = 60
     struct Entry: Codable {
         let id: UUID
         let address: String
@@ -11,20 +12,17 @@ struct AccessLimitHistory: Codable {
     var blocked: [String: Date] = [:]
     var observedAt: Date
 
-    static func read(from file: URL?, at time: Date) throws -> Self {
-        guard let file else { return Self(observedAt: time) }
-        do {
-            let data = try Data(contentsOf: file)
-            return try JSONDecoder().decode(Self.self, from: data)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return Self(observedAt: time)
-        }
-    }
+    // 손상된 기록을 대신하는 대기 기한도 저장해 재시작 때 처음부터 기다리지 않는다.
+    var recoveryUntil: Date?
 
     mutating func prune(at time: Date) -> Bool {
         var changed = false
+        if let recoveryUntil, recoveryUntil <= time {
+            self.recoveryUntil = nil
+            changed = true
+        }
         for (host, all) in entries {
-            let recent = all.filter { time.timeIntervalSince($0.sent) < 60 }
+            let recent = all.filter { time.timeIntervalSince($0.sent) < Self.window }
             if recent.count != all.count {
                 entries[host] = recent.isEmpty ? nil : recent
                 changed = true

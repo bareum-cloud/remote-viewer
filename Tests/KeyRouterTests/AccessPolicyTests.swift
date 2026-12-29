@@ -212,6 +212,47 @@ final class AccessPolicyTests: XCTestCase {
         XCTAssertEqual(ledger.delay(server: nil, origin: other, kind: .single, link: "sample", codes: codes), 0)
     }
 
+    // 시도 기록 값은 대기 유지, 없음은 바로 시작, 못 읽음은 재시도하고 손상은 60초 뒤 복구한다.
+    func testBrokenHistoryWaitsOneWindowAndRebuilds() throws {
+        var clock = Date(timeIntervalSinceReferenceDate: 10_000)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/limits.json")
+        let codes = MemoryAccessCodes()
+        codes.put(AccessCode("sample"), for: server)
+        func open() -> AccessLedger { AccessLedger(limitFile: file, now: { clock }, uptime: { 0 }) }
+        var ledger = open()
+        func wait() -> TimeInterval? {
+            ledger.delay(server: server, origin: server.address, kind: .single, link: nil, codes: codes)
+        }
+        XCTAssertEqual(wait(), 0)
+        try PrivateFile.write(Data("{".utf8), to: file)
+        ledger = open()
+        XCTAssertEqual(wait(), 60)
+        clock.addTimeInterval(59)
+        ledger = open()
+        XCTAssertEqual(wait(), 1)
+        XCTAssertNil(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: codes))
+        clock.addTimeInterval(1)
+        XCTAssertEqual(wait(), 0)
+        ledger = open()
+        XCTAssertNotNil(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes))
+    }
+
+    func testManualSuccessRepairsBrokenHistoryImmediately() throws {
+        let clock = Date(timeIntervalSinceReferenceDate: 10_000)
+        let codes = MemoryAccessCodes()
+        for outcome in [AccessOutcome.accepted, .verified, .denied, .bypassed, .retry] {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/limits.json")
+            try PrivateFile.write(Data("{}".utf8), to: file)
+            func open() -> AccessLedger { AccessLedger(limitFile: file, now: { clock }, uptime: { 0 }) }
+            let ledger = open()
+            let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: nil, kind: .single,
+                manual: "sample", codes: codes, origin: server.address))
+            _ = ledger.complete(sent, outcome, live: nil, codes: codes, retryAfter: outcome == .retry ? 80 : nil)
+            let expected: TimeInterval = outcome == .retry ? 80 : [.accepted, .verified].contains(outcome) ? 0 : 60
+            XCTAssertEqual(open().delay(server: nil, origin: server.address, kind: .single, link: "sample", codes: codes), expected)
+        }
+    }
+
     func testUnavailableAttemptHistoryPreventsAutomaticSend() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let file = directory.appendingPathComponent("access-limits.json")
@@ -223,10 +264,19 @@ final class AccessPolicyTests: XCTestCase {
         XCTAssertNil(try codes.get(server)?.pending)
         ledger = AccessLedger(limitFile: file)
         XCTAssertNil(ledger.delay(server: server, origin: server.address, kind: .single, link: nil, codes: codes))
-        XCTAssertNotNil(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single,
-                                    manual: "sample", codes: codes))
+        let sent = try XCTUnwrap(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single,
+                                              manual: "sample", codes: codes))
+        _ = ledger.complete(sent, .verified, live: server, codes: codes)
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeDirectory)
+        try FileManager.default.moveItem(at: file, to: directory.appendingPathComponent("kept"))
+        let clock = Date()
+        let other = AccessLedger(limitFile: file, now: { clock }, uptime: { 0 })
+        let limited = try XCTUnwrap(other.begin(sessionID: 3, document: "c", server: nil, kind: .single,
+                                                manual: "sample", codes: codes, origin: server.address))
+        _ = other.complete(limited, .retry, live: nil, codes: codes, retryAfter: 80)
+        let remaining = try XCTUnwrap(ledger.delay(server: server, origin: server.address, kind: .single, link: nil, codes: codes))
+        XCTAssertEqual(remaining, 80, accuracy: 2)
     }
 
     func testUnverifiedCookieSuccessDoesNotClearFailingAttempts() throws {
