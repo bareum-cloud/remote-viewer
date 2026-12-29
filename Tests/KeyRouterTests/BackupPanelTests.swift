@@ -41,7 +41,8 @@ final class BackupPanelTests: XCTestCase {
     }
 
     override func tearDown() {
-        if let sheet = viewer.window.attachedSheet { viewer.window.endSheet(sheet) }
+        XCTAssertFalse(viewer.window.isVisible, "시험이 창을 화면에 올렸다")
+        viewer = nil
     }
 
     private func makeViewer() -> ViewerController {
@@ -70,8 +71,10 @@ final class BackupPanelTests: XCTestCase {
     }
 
     private func openRestore(_ password: String? = nil) throws -> RestoreSheet {
-        viewer.restoreBackup { _, done in done(self.file) }
-        let sheet = try XCTUnwrap(viewer.window.attachedSheet?.delegate as? RestoreSheet)
+        // 숨은 창에 시트를 붙이면 AppKit 이 그 창을 화면에 올린다. 붙이지 않고 단추만 누른다.
+        var shown: TransferSheet?
+        viewer.restoreBackup(choose: { _, done in done(self.file) }, present: { shown = $0 })
+        let sheet = try XCTUnwrap(shown as? RestoreSheet)
         sheet.password.stringValue = password ?? self.password
         sheet.proceed(nil)
         XCTAssertFalse(sheet.action.isEnabled || sheet.cancelButton.isEnabled)
@@ -114,10 +117,6 @@ final class BackupPanelTests: XCTestCase {
         off()
         until { self.viewer.leaving.isEmpty }
         XCTAssertTrue(enabled(backUp) && enabled(restore))
-
-        viewer.backUp { _, _ in }
-        XCTAssertNotNil(viewer.window.attachedSheet)
-        off()
     }
 
     func testBackupChecksPasswordThenSavesAndClears() throws {
@@ -127,8 +126,9 @@ final class BackupPanelTests: XCTestCase {
         codes.memory.put(AccessCode(code), for: a)
         var asked = 0
         var target: URL? = nil
-        viewer.backUp { _, done in asked += 1; done(target) }
-        let sheet = try XCTUnwrap(viewer.window.attachedSheet?.delegate as? BackupSheet)
+        var shown: TransferSheet?
+        viewer.backUp(choose: { _, done in asked += 1; done(target) }, present: { shown = $0 })
+        let sheet = try XCTUnwrap(shown as? BackupSheet)
         XCTAssertEqual(sheet.detail.stringValue, Strings.backupDetail(servers: 2, codes: 1))
         XCTAssertFalse(sheet.missing.isHidden)
         XCTAssertEqual(sheet.missing.stringValue, Strings.backupMissing(["B"]))
@@ -156,14 +156,14 @@ final class BackupPanelTests: XCTestCase {
         sheet.proceed(nil)
         until { !sheet.busy }
         XCTAssertTrue(sheet.errorLabel.stringValue.hasPrefix(Strings.backupFailed))
-        XCTAssertNotNil(viewer.window.attachedSheet)
+        XCTAssertFalse(sheet.finished)
 
         target = file
         sheet.proceed(nil)
         XCTAssertTrue(sheet.busy)
         sheet.cancel(nil)
-        XCTAssertNotNil(viewer.window.attachedSheet, "쓰는 동안에는 닫지 않는다")
-        until { self.viewer.window.attachedSheet == nil }
+        XCTAssertFalse(sheet.finished, "쓰는 동안에는 닫지 않는다")
+        until { sheet.finished }
         XCTAssertEqual(sheet.password.stringValue + sheet.confirmation.stringValue, "")
         let saved = try AccessBackup.open(Data(contentsOf: file), password: password)
         XCTAssertEqual(saved.codeCount, 1)
@@ -178,8 +178,7 @@ final class BackupPanelTests: XCTestCase {
     func testBackupStopsWhenACodeCannotBeRead() throws {
         try viewer.store.save(a)
         codes.readsFail = true
-        viewer.backUp { _, _ in XCTFail("파일을 고르게 하면 안 된다") }
-        XCTAssertNil(viewer.window.attachedSheet)
+        viewer.backUp(choose: { _, _ in }, present: { _ in XCTFail("창을 열면 안 된다") })
         XCTAssertEqual(viewer.list.message, Strings.keychainError(errSecNotAvailable))
     }
 
@@ -195,11 +194,16 @@ final class BackupPanelTests: XCTestCase {
             XCTAssertTrue(sheet.action.isEnabled)
             XCTAssertTrue(viewer.store.servers.isEmpty)
             sheet.cancel(nil)
-            until { self.viewer.window.attachedSheet == nil }
+            XCTAssertTrue(sheet.finished)
             XCTAssertEqual(sheet.password.stringValue, "")
         }
-        viewer.restoreBackup { _, done in done(nil) }
-        XCTAssertNil(viewer.window.attachedSheet)
+    }
+
+    func testCancelledOrInterruptedFileChoiceOpensNothing() throws {
+        let never: (TransferSheet) -> Void = { _ in XCTFail("창을 열면 안 된다") }
+        viewer.restoreBackup(choose: { _, done in done(nil) }, present: never)
+        // 파일을 고르는 사이 다른 일이 시작됐으면 열지 않는다.
+        viewer.restoreBackup(choose: { _, done in self.viewer.decidingOpen = true; done(self.file) }, present: never)
     }
 
     func testRestoreShowsWhatChangesAndKeepsDifferentCodesUnlessAsked() throws {
@@ -219,7 +223,7 @@ final class BackupPanelTests: XCTestCase {
             XCTAssertEqual(sheet.replace.state, .off)
             if replace { sheet.replace.performClick(nil) }
             sheet.proceed(nil)
-            until { self.viewer.window.attachedSheet == nil }
+            XCTAssertTrue(sheet.finished)
             XCTAssertEqual(viewer.store.servers.map(\.name), ["A", "B", "C"])
             XCTAssertEqual(viewer.store.servers.map { codes.memory.get($0)?.code }, ["one", replace ? "two" : "mine", "three"])
         }
@@ -232,7 +236,7 @@ final class BackupPanelTests: XCTestCase {
         sheet.replace.performClick(nil)
         XCTAssertTrue(sheet.action.isEnabled)
         sheet.proceed(nil)
-        until { self.viewer.window.attachedSheet == nil }
+        XCTAssertTrue(sheet.finished)
         sheet = try openRestore()
         XCTAssertTrue(sheet.replace.isHidden)
         XCTAssertFalse(sheet.action.isEnabled)
@@ -249,7 +253,7 @@ final class BackupPanelTests: XCTestCase {
         XCTAssertEqual(viewer.store.servers.count, 1)
         XCTAssertTrue(sheet.action.isEnabled)
         sheet.proceed(nil)
-        until { self.viewer.window.attachedSheet == nil }
+        XCTAssertTrue(sheet.finished)
         XCTAssertEqual(viewer.store.servers.count, 2)
 
         // 쓰기만 막히면 되돌리고, 되돌리기까지 막히면 다시 누르지 못한다.
@@ -269,7 +273,7 @@ final class BackupPanelTests: XCTestCase {
             XCTAssertEqual(sheet.action.isEnabled, !locks)
             if !locks { XCTAssertTrue(viewer.store.servers.isEmpty) }
             sheet.cancel(nil)
-            until { self.viewer.window.attachedSheet == nil }
+            XCTAssertTrue(sheet.finished)
         }
         XCTAssertFalse(enabled(backUp) || enabled(restore))
     }

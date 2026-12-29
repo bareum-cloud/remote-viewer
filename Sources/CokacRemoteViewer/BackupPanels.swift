@@ -26,19 +26,24 @@ extension ViewerController {
     @objc func backUpServers(_ sender: Any?) { backUp(choose: BackupSheet.savePanel) }
     @objc func restoreServers(_ sender: Any?) { restoreBackup(choose: RestoreSheet.openPanel) }
 
-    func backUp(choose: @escaping FileChooser) {
+    /// `present` 는 시험에서 창에 붙이지 않고 받을 때 쓴다.
+    func backUp(choose: @escaping FileChooser, present: ((TransferSheet) -> Void)? = nil) {
         guard canTransfer, let restore else { return }
         list.showMessage(nil)
-        do { BackupSheet(try restore.backup(), choose: choose).begin(on: window) }
+        do {
+            let sheet = BackupSheet(try restore.backup(), choose: choose)
+            if let present { present(sheet) } else { sheet.begin(on: window) }
+        }
         catch { tell(TransferSheet.text(for: error, restore)) }
     }
 
-    func restoreBackup(choose: FileChooser) {
+    func restoreBackup(choose: FileChooser, present: ((TransferSheet) -> Void)? = nil) {
         guard canTransfer, let restore else { return }
         list.showMessage(nil)
         choose(window) { [weak self] file in
             guard let self, let file, self.canTransfer else { return }
-            RestoreSheet(restore, file: file).begin(on: self.window)
+            let sheet = RestoreSheet(restore, file: file)
+            if let present { present(sheet) } else { sheet.begin(on: self.window) }
         }
     }
 }
@@ -74,6 +79,7 @@ class TransferSheet: NSObject, NSWindowDelegate {
 
     /// 파일을 다루는 동안에는 닫거나 다시 누르지 못한다.
     private(set) var busy = false
+    private(set) var finished = false
 
     override init() {
         super.init()
@@ -123,14 +129,17 @@ class TransferSheet: NSObject, NSWindowDelegate {
         parent.beginSheet(window) { _ in self.closed() }
     }
 
-    func closed() {}
+    /// 닫히면 적은 암호를 비운다.
+    func closed() { finished = true }
     @objc func proceed(_ sender: Any?) {}
 
     @objc func cancel(_ sender: Any?) {
         if !busy { close() }
     }
 
-    func close() { window.sheetParent?.endSheet(window) }
+    func close() {
+        if let parent = window.sheetParent { parent.endSheet(window) } else { closed() }
+    }
 
     func show(_ message: String?) {
         errorLabel.stringValue = message ?? ""
@@ -247,6 +256,7 @@ final class BackupSheet: TransferSheet {
     }
 
     override func closed() {
+        super.closed()
         password.stringValue = ""
         confirmation.stringValue = ""
     }
@@ -359,7 +369,10 @@ final class RestoreSheet: TransferSheet {
         }
     }
 
-    override func closed() { password.stringValue = "" }
+    override func closed() {
+        super.closed()
+        password.stringValue = ""
+    }
 
     static func openPanel(_ window: NSWindow, done: @escaping (URL?) -> Void) {
         let panel = NSOpenPanel()
