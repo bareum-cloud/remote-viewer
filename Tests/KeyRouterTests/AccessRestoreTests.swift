@@ -202,6 +202,47 @@ final class AccessRestoreTests: XCTestCase {
         }
     }
 
+    func testSavedStatePolicyTable() throws {
+        enum Input { case value, missing, unreadable }
+        typealias Status = RestoreState.Status
+        // 기존 서버를 바꾼 복원 중의 목록, 정상 목록에서의 복원 기록, 시도 기록을 각각 검사한다.
+        let table: [(input: Input, list: Status, journal: Status, delay: TimeInterval)] = [
+            // 읽기 결과        목록       복원 기록     시도 기록
+            (.value,          .undone,   .undone,     25),
+            (.missing,        .blocked,  .clean,       0),
+            (.unreadable,     .blocked,  .blocked,    60)
+        ]
+        let snapshot = try XCTUnwrap(restoredSnapshots().last)
+        let bad = Data("{".utf8)
+        let now = Date(timeIntervalSinceReferenceDate: 10_000)
+        let host = try XCTUnwrap(HostAddress.parse(a.address)?.host)
+        let limits = AccessLimitHistory(blocked: [host: now.addingTimeInterval(25)], observedAt: now)
+        for row in table {
+            let (store, vault, recovery) = try snapshot.reopen(file)
+            let (_, keys, journal) = try snapshot.reopen(file)
+            let history = file.deletingLastPathComponent().appendingPathComponent("limits.json")
+            switch row.input {
+            case .value:
+                try PrivateFile.write(JSONEncoder().encode(limits), to: history)
+            case .missing:
+                try FileManager.default.moveItem(at: store.file, to: store.file.appendingPathExtension("kept"))
+                keys.journal = nil
+            case .unreadable:
+                try PrivateFile.write(bad, to: store.file)
+                keys.journal = bad
+                try PrivateFile.write(bad, to: history)
+            }
+            XCTAssertEqual(recovery.recover(), row.list)
+            if row.list == .blocked {
+                XCTAssertTrue(vault.journal == snapshot.journal && vault.values == snapshot.values)
+                XCTAssertThrowsError(try store.addRecent(a.address))
+            }
+            XCTAssertEqual(journal.recover(), row.journal)
+            let limit = AccessLimit(file: history, now: { now }, uptime: { 0 })
+            XCTAssertEqual(limit.delay(a.address), row.delay)
+        }
+    }
+
     // 복원 기록 값은 되돌림, 없음은 정상, 못 읽음은 쓰기 없이 보류한다.
     func testMissingListWithOnlyAdditionsAndBrokenJournal() throws {
         let store = ServerStore(file: file), codes = RestoreFixture()

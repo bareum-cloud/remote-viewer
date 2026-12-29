@@ -191,12 +191,14 @@ final class ServerStore {
     }
 
     func requireLoadedList(existing: Bool = false) throws { // Bareum
-        guard listState != .loaded else { return }
+        // 기존 서버를 되돌릴 때는 처음 읽은 뒤 사라지거나 달라진 목록도 확인한다.
+        guard existing || listState != .loaded else { return }
+        let previous = contents
         load()
         guard listState == .loaded || (!existing && listState == .missing) else {
             throw AccessRestore.Problem.unfinished
         }
-        if listState == .loaded { onChange?() }
+        if contents.servers != previous.servers || contents.recent != previous.recent { onChange?() }
     }
 
     private func load() {

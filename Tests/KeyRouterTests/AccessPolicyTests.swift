@@ -273,7 +273,7 @@ final class AccessPolicyTests: XCTestCase {
         var ledger = AccessLedger(limitFile: file)
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
         XCTAssertNil(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: codes))
-        XCTAssertNil(try codes.get(server)?.pending)
+        XCTAssertNil(codes.get(server)?.pending)
         ledger = AccessLedger(limitFile: file)
         XCTAssertNil(ledger.delay(server: server, origin: server.address, kind: .single, link: nil, codes: codes))
         let sent = try XCTUnwrap(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single,
