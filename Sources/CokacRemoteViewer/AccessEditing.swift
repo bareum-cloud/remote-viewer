@@ -3,10 +3,13 @@ import WebKit
 
 extension ViewerController {
     func configureAccess(_ editor: ServerEditor) throws {
-        if let old = editor.original { editor.access.load(try codes.get(old)) }
+        if let old = editor.original {
+            editor.access.load(try codes.get(old), origin: old.address)
+        }
+        editor.updateAccessAddress()
         editor.onSave = { [weak self, weak editor] next in
             guard let self, let editor else { return }
-            let change = try editor.access.change()
+            let change = try editor.access.change(at: next.address)
             try self.applyEdit(old: editor.original, next: next, change: change)
             if case .replace = change, let session = self.current, session.loginShowing,
                session.origin.absoluteString == next.address {

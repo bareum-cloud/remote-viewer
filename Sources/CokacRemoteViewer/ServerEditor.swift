@@ -27,6 +27,7 @@ final class ServerEditor: NSObject {
         nameField.stringValue = server?.name ?? name
         nameField.placeholderString = Strings.nameHint // Bareum
         addressField.stringValue = server?.address ?? address
+        addressField.delegate = self // Bareum
         addressField.placeholderString = Strings.addressHint // Bareum
         for field in [nameField, addressField] {
             field.usesSingleLineMode = true
@@ -121,6 +122,7 @@ final class ServerEditor: NSObject {
 
     @objc func save(_ sender: Any?) {
         do {
+            updateAccessAddress() // Bareum
             guard let address = HostAddress.parse(addressField.stringValue) else { throw ConnectionTarget.BadAddress() }
             let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             var server = original ?? Server(name: "", address: "")
@@ -128,7 +130,7 @@ final class ServerEditor: NSObject {
             server.address = address.originText
             server.kind = kind
             server.languageKey = languageKey
-            if try access.change().requiresLogout(old: original, next: server) { // Bareum
+            if try access.change(at: server.address).requiresLogout(old: original, next: server) { // Bareum
                 access.confirm(in: window) { [weak self] in self?.commit(server) }
             } else {
                 commit(server)

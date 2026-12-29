@@ -19,8 +19,9 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
     let hint = NSTextField(labelWithString: "")
     private let reveal = NSButton(title: Strings.revealAccess, target: nil, action: nil)
     private let remove = NSButton(title: Strings.remove, target: nil, action: nil)
-    private var original: String?
-    private var cleared = false
+    private var draft = AccessDraft()
+    private var address: String?
+    private var originalHint = ""
     private var field: NSTextField { hidden.isHidden ? visible : hidden }
 
     lazy var row: NSStackView = {
@@ -49,12 +50,27 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
         hint.widthAnchor.constraint(equalToConstant: 350).isActive = true
     }
 
-    func load(_ saved: AccessCode?) {
-        original = saved?.code
-        hidden.stringValue = original ?? ""
+    func load(_ saved: AccessCode?, origin: String? = nil) {
+        address = origin
+        if let saved { draft.fill(saved.code, origin: origin, stored: true) }
+        hidden.stringValue = saved?.code ?? ""
         hint.textColor = saved?.rejected == true ? .systemRed : .secondaryLabelColor
         hint.stringValue = saved?.rejected == true ? Strings.accessRejected :
             (saved?.pending != nil ? Strings.accessPending : "") // Bareum
+        originalHint = hint.stringValue
+    }
+
+    func importCode(_ code: String, origin: String) {
+        draft.fill(code, origin: origin)
+        originalHint = Strings.importedAccess(HostAddress.displayText(origin))
+        addressChanged(origin)
+    }
+
+    func addressChanged(_ next: String?) {
+        address = next
+        field.stringValue = draft.display(at: next)
+        hint.textColor = .secondaryLabelColor
+        hint.stringValue = draft.matches(next) ? originalHint : Strings.accessAddressChanged
     }
 
     @objc func toggle() {
@@ -75,7 +91,8 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
         hidden.stringValue = ""
         visible.stringValue = ""
         hint.stringValue = ""
-        cleared = true
+        originalHint = ""
+        draft.edit("")
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -85,13 +102,12 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
             hint.textColor = .secondaryLabelColor
             hint.stringValue = Strings.importedAccess(HostAddress.displayText(address.originText))
         }
+        originalHint = hint.stringValue
+        draft.edit(field.stringValue)
     }
 
-    func change() throws -> AccessChange {
-        let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.isEmpty { return cleared || original != nil ? .clear : .keep }
-        guard !value.contains(where: { $0.isWhitespace || "/?#".contains($0) }) else { throw InvalidAccessCode() }
-        return value == original ? .keep : .replace(value)
+    func change(at origin: String? = nil) throws -> AccessChange {
+        try draft.change(at: origin ?? address)
     }
 
     func confirm(in window: NSWindow, save: @escaping () -> Void) {
