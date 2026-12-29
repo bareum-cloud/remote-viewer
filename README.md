@@ -81,13 +81,36 @@ Accessibility permission off and on again. To avoid that, sign with a certificat
 | TailRemote, **Tailscale** address | Nothing. Your Tailscale network decides who may connect | – |
 | CokacRemote | The remote password | You set it on that computer, in the CokacRemote window or with `cokacremote password` |
 
-Viewer 1.3.0 supports the six-field sign-in in Bareum Remote 1.3.0 and TailRemote 2.5.1, as well as earlier
-single-field pages. When the server ID, scheme, host and port match,
-it submits the saved code once without displaying it. A link in the top field takes priority.
-If the host rejects a saved code, the editor opens. If sign-in was rejected or the result is unknown,
-the viewer pauses automatic use of that code, including links with the same code. Sign in manually with
-that code or replace the saved key to resume automatic sign-in.
-Signing in manually with a different code on a listed server offers to save it.
+The six-field sign-in (Bareum Remote 1.3.0, TailRemote 2.5.1) and earlier single-field pages both work. The sign-in
+screen is headed by the server's name instead of the name of the host program.
+
+**You enter an access code once.** When a code works on a server in your list, the app saves it in the keychain and sends it for
+you from then on. This covers codes you type and codes in a link pasted into the top field. If a different code is already
+saved, the app usually asks before replacing it. To keep a code from being saved, connect by address without adding the
+server to the list. To delete a saved code, use Access Key in Edit Server.
+
+- A saved code is sent only when the server and its address (scheme, host and port) match, and it is never shown in the form.
+  A new link takes priority.
+- If the host rejects a saved code, the editor opens and automatic sign-in stops. It resumes when you sign in manually with
+  that code or replace it.
+- If the result is unknown, the app sends the code once more on a new connection after 60 seconds. If that is also
+  unconfirmed, enter the code yourself.
+- Hosts block even a correct code after several failures in a short time. After recent failures the app therefore waits
+  before sending. You can still enter the code while it waits.
+
+### Back up and restore
+
+You can keep the server list and access codes in one password-protected file and bring them back on this Mac or another one.
+Disconnect first, then open **Connect** in the menu bar.
+
+- **Back Up Servers and Access Codes…** asks for a password of 10 or more characters and where to save the file. It names the
+  servers that have no saved code.
+- **Restore from Backup…** asks for the file and its password, then shows what will change. It adds missing servers and fills in
+  missing or incorrect codes. Different codes are replaced only if you tick the box. Servers that are not in the backup stay.
+
+**Anyone with the file and its password can connect to those computers.** Without the password the file cannot be opened. If a
+file leaks, create new access codes on the computers you control. Codes the host rejected, sign-in cookies and recent
+connections are not included.
 
 Older TailRemote addresses use a 32-character code. If the address contains `?token=`, enter the full code after it.
 
@@ -181,16 +204,18 @@ while the app is in the background.
 | Place | What |
 |---|---|
 | `~/Library/Application Support/BareumRemote/servers.json` | Server names and addresses, and recent addresses |
+| `~/Library/Application Support/BareumRemote/access-limits.json` | Addresses and times of recent sign-in attempts, without codes |
 | `~/Library/Application Support/BareumRemote/log.txt`, `log.previous.txt` | A diagnostic log, up to about 5 MiB each |
 | `cloud.bareum.remote` in `~/Library/WebKit` and `~/Library/Caches`, `~/Library/HTTPStorages/cloud.bareum.remote.binarycookies` | The host page's own data, including the sign-in cookie |
 | `~/Library/Preferences/cloud.bareum.remote.plist` | Window position, and which system shortcuts to restore |
 | `~/Downloads` | Files you receive from the host |
 
 - The app itself sends nothing to us or to anyone else. It has no telemetry and no update check.
-- Saved access keys, rejection flags and pending request IDs live in this Mac’s file-based login keychain. The self-signed build lacks an
+- Saved access keys, rejection flags, and the IDs and times of pending requests live in this Mac’s file-based login keychain. The self-signed build lacks an
   app access group for the data protection keychain. The file keychain trusts only the creating app by default
-  and must be unlocked. Codes are kept out of the server list, its backups and the app log.
-- Even if you decline to save a key, the host's sign-in cookie stays on this Mac. TailRemote’s `tr_direct` cookie contains
+  and must be unlocked. Codes are kept out of the server list, its copies and the app log.
+  A backup file you create contains them in encrypted form (PBKDF2-HMAC-SHA256 with 600,000 rounds, AES-256-GCM).
+- Even if no code is saved, the host's sign-in cookie stays on this Mac. TailRemote’s `tr_direct` cookie contains
   the code itself for up to a year. Bareum Remote's cookie holds a value derived from the code for up to 30 days.
   Removing a key or server, or changing its address, disconnects from the old host and clears that cookie.
   Other ports on the same host are signed out too.
@@ -215,13 +240,14 @@ The original is [kstost/cokactail-viewer](https://github.com/kstost/cokactail-vi
 [`2adb4be`](https://github.com/kstost/cokactail-viewer/commit/2adb4be) (version 1.0.10). The original commit
 history is kept in this repository. The original author does not endorse or support this version.
 
-Bareum Cloud (바름클라우드) has modified it since **23 December 2026**. The main changes up to version 1.3.0:
+Bareum Cloud (바름클라우드) has modified it since **23 December 2026**. The main changes up to version 1.4.0:
 
 - A server list is the start screen, with pinned and recent servers. The app no longer connects on launch.
 - You can disconnect and go back to the list without quitting. Each connection gets a new web view.
 - The keyboard shortcut sent for Korean/English switching is configurable per server.
-- An access code inside an address is separated from it and is not saved with it. It can be saved in the keychain instead.
-- Six-field sign-in works alongside the earlier single-field pages.
+- An access code inside an address is separated from it and is not saved with it. A code that works on a listed server is saved in the keychain instead.
+- The server list and access codes can be backed up to a password-protected file and restored.
+- Six-field sign-in works alongside the earlier single-field pages, and the sign-in screen shows the server's name.
 - The list shows whether each server is on.
 - Holding Caps Lock locks uppercase typing on a remote Mac.
 - Bareum Remote's ports are recognised, and Bareum Remote can open a device in this app.

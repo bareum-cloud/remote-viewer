@@ -6,6 +6,23 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
+## 1.4.0 (build 22) – 2026-12-29
+
+- The Connect menu can back up servers and access codes to a password-protected file and restore them. Before restoring, it shows
+  how many servers will be added, how many codes will be filled in and how many differ. If the app quits during a restore, the
+  next launch undoes it and says so.
+- The sign-in screen shows the server's name instead of the host program's, with the title and button in the app's language.
+- **Changed: a code that works on a listed server is saved in the keychain without asking.** This covers typed codes and codes from
+  links. If a different code is saved, the app usually asks first. To avoid saving, connect by address without adding the server.
+- If the result of a saved code is unknown, the app sends it once more on a new connection after 60 seconds. It waits longer
+  after repeated failures or when the host asks it to.
+- Changing the address in the editor clears a code that belongs to another address. Pasting a link into the address field moves
+  its code to Access Key.
+- Adding an unlisted server after connecting also fills in the code that worked.
+- Entering a rejected or unconfirmed code again in the editor resumes automatic sign-in.
+- A very long server name no longer makes the connection screen wider than the window.
+- The message for a refused connection no longer names a specific product.
+
 ## 1.3.0 (build 21) – 2026-12-29
 
 - Supports the six-field sign-in in Bareum Remote 1.3.0 and TailRemote 2.5.1, as well as earlier single-field pages. Saved codes and codes from connection links stay out of the form.

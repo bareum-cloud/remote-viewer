@@ -138,7 +138,7 @@ open "$installed_app"
 sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 ```
 
-Expected: `1.3.0` or later, `signature ok`, and one line for the running app.
+Expected: `1.4.0` or later, `signature ok`, and one line for the running app.
 
 ## 7. What only the person can do
 
@@ -153,6 +153,9 @@ The installation is done when the person sees the other Mac and `⌘Tab` works t
 
 ## Update
 
+First the person disconnects and makes a backup with **Connect → Back Up Servers and Access Codes…** in the menu bar (1.4.0 or later).
+The person chooses the password. An AI tool does not ask for it and does not open the backup file.
+
 In the same source folder:
 
 ```sh
@@ -163,6 +166,9 @@ git pull --ff-only
 Repeat steps 3 to 6. For a fixed commit, use `git fetch` and `git checkout --detach <commit>` instead. With an ad hoc signature, allow the
 permission again. If the switch is already on but does not work, the person removes the app from the list with **−** and adds it again.
 
+A new ad hoc build may be unable to read the saved access codes. If macOS asks about keychain access, the person answers. If the app
+reports a keychain error, the codes may have to be entered again.
+
 ## Go back
 
 The person quits the app. If you are in a new shell, set `applications_dir` to the folder used in step 5. Use the full path after
@@ -171,6 +177,9 @@ The person quits the app. If you are in a new shell, set `applications_dir` to t
 ```sh
 bash scripts/install-viewer.sh "<previous app path>" "$applications_dir"
 ```
+
+If a restore was left unfinished in 1.4.0, open 1.4.0 once so it can undo it before you switch to an earlier version. Earlier versions
+cannot open backup files.
 
 To go back to 1.1.0, convert the server list first. See [Install in the README](README.md#install).
 
@@ -182,6 +191,7 @@ These stay behind. The person can delete them:
 
 - `~/Library/Application Support/BareumRemote/`: the server list and the log
 - Saved access keys. Remove each server in the app before uninstalling to delete its key and sign-in cookie
+- `.bareumbackup` files you made
 - `~/bareum-build/`: the source
 - The previous apps in `.bareum-viewer-install.…` folders next to the installed app
 - The entries in Privacy & Security

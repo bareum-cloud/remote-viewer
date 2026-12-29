@@ -137,7 +137,7 @@ open "$installed_app"
 sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 ```
 
-`1.3.0` 이상, `signature ok`, 실행 중인 앱 한 줄이 나와야 합니다.
+`1.4.0` 이상, `signature ok`, 실행 중인 앱 한 줄이 나와야 합니다.
 
 ## 7. 사람만 할 수 있는 것
 
@@ -152,6 +152,9 @@ sleep 3; pgrep -fl "Bareum Remote Viewer.app/Contents/MacOS/BareumRemote"
 
 ## 업데이트
 
+먼저 사람이 앱에서 연결을 끊고 메뉴 막대의 **연결 → 서버와 접속 코드 백업…**으로 백업해 둡니다(1.4.0부터). 암호는 사람이 정하고, AI 도구는
+암호를 묻거나 백업 파일을 열지 않습니다.
+
 같은 소스 폴더에서 실행합니다.
 
 ```sh
@@ -162,6 +165,9 @@ git pull --ff-only
 3단계부터 6단계까지 다시 합니다. 커밋을 고정하려면 대신 `git fetch`와 `git checkout --detach <커밋>`을 씁니다. 임시 서명이면 권한을 다시
 허용합니다. 스위치가 켜져 있는데 동작하지 않으면 사람이 목록에서 앱을 **−**로 지우고 다시 넣습니다.
 
+임시 서명한 앱을 새로 빌드하면 저장한 접속 코드를 읽지 못할 수 있습니다. macOS가 키체인 접근을 물으면 사람이 답합니다. 앱이 키체인
+오류를 보이면 접속 코드를 다시 넣어야 할 수 있습니다.
+
 ## 되돌리기
 
 사람이 앱을 종료합니다. 새 셸이라면 `applications_dir`를 5단계에서 쓴 폴더로 정합니다. `Previous app:` 뒤에 나온 전체 경로를 씁니다.
@@ -170,6 +176,8 @@ git pull --ff-only
 ```sh
 bash scripts/install-viewer.sh "<이전 앱 위치>" "$applications_dir"
 ```
+
+1.4.0에서 끝나지 않은 복원이 있으면 이전 버전으로 바꾸기 전에 1.4.0을 한 번 열어 되돌리기를 마칩니다. 이전 버전은 백업 파일을 열지 못합니다.
 
 1.1.0으로 돌아가려면 서버 목록을 먼저 바꿉니다. [README의 설치](README.ko.md#설치)를 보십시오.
 
@@ -181,6 +189,7 @@ bash scripts/install-viewer.sh "<이전 앱 위치>" "$applications_dir"
 
 - `~/Library/Application Support/BareumRemote/`: 서버 목록과 기록
 - 저장한 액세스 키. 앱을 지우기 전에 앱에서 서버를 지우면 키와 로그인 쿠키도 지워집니다
+- 직접 만든 `.bareumbackup` 백업 파일
 - `~/bareum-build/`: 소스
 - 설치한 앱 옆의 `.bareum-viewer-install.…` 폴더에 보관한 이전 앱
 - 개인정보 보호 및 보안의 항목

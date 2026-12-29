@@ -78,6 +78,8 @@ commit messages. Use these:
 | `ViewerController.swift` | The window, switching between the list and a connection, the order of disconnecting |
 | `RemoteSession.swift`, `PageBridge.swift` | The web view of one connection, and messages to and from the page |
 | `ServerListView.swift`, `ServerEditor.swift`, `RemoteToolbar.swift` | List, editor and toolbar |
+| `HostCard.swift`, `LoginHelp.swift` | The server name and our text on the host's sign-in screen |
+| `BackupPanels.swift`, `AccessBackup.swift`, `AccessRestore.swift`, `RestoreJournal.swift` | Backup and restore: windows, file format, applying and undoing |
 | `ServerStore.swift`, `HostAddress.swift` | The list file, reading addresses, recognising this Mac |
 | `KeyRouter.swift`, `KeyMap.swift`, `KeyCapture.swift` | Deciding about keys, key names, capturing |
 | `StreamMonitor.swift` | Watches the video, and the state of the input channel |
