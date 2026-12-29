@@ -105,6 +105,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             list.showMessage(Strings.listUnavailable) // Bareum
         }
         if store.migrationFailed { list.showMessage(ServerStore.Problem.cannotSave.localizedDescription) } // Bareum
+        showRestoreNotice() // Bareum
         refresh()
 
         let center = NotificationCenter.default
@@ -610,6 +611,8 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
             item.title = selected?.pinned == true ? Strings.unpin : Strings.pin // Bareum
             return selected != nil
         case #selector(deleteSelected): return !screenVisible && list.hasSelection
+        case #selector(backUpServers): return canTransfer && !store.servers.isEmpty // Bareum
+        case #selector(restoreServers): return canTransfer // Bareum
         default: return true
         }
     }

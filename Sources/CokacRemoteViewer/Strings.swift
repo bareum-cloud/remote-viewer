@@ -255,3 +255,56 @@ extension Strings {
              "The server address differs from the address in the link (\(address)).")
     }
 }
+
+// 백업과 복원
+extension Strings {
+    private static func count(_ number: Int, _ noun: String) -> String {
+        "\(number) \(noun)\(number == 1 ? "" : "s")"
+    }
+
+    static let backUpMenu = text("서버와 접속 코드 백업…", "Back Up Servers and Access Codes…")
+    static let restoreMenu = text("백업에서 복원…", "Restore from Backup…")
+    static let backupTitle = text("백업 파일을 잠글 암호를 정해 주세요", "Choose a password for the backup file")
+    static let backupPassword = text("암호(10자 이상)", "Password (10 or more characters)")
+    static let confirmPassword = text("암호 확인", "Confirm Password")
+    static let password = text("암호", "Password")
+    static let backUp = text("백업", "Back Up")
+    static let backupShortPassword = text("암호를 10자 이상 넣어 주세요.", "Use a password with 10 or more characters.")
+    static let backupPasswordMismatch = text("두 암호가 서로 다릅니다.", "The passwords do not match.")
+    static let backupFailed = text("백업 파일을 저장하지 못했습니다.", "Could not save the backup file.")
+    static let restoreTitle = text("이 백업의 암호를 넣어 주세요", "Enter the password for this backup")
+    static let openBackup = text("열기", "Open")
+    static let restore = text("복원", "Restore")
+    static let restoreConfirm = text("백업에서 복원할까요?", "Restore from this backup?")
+    static let restoreNothing = text("이 백업에서 추가하거나 채울 것이 없습니다.", "There is nothing to add or fill in from this backup.")
+    static let backupDamaged = text("암호가 다르거나 파일이 손상되었습니다.", "The password is wrong or the file is damaged.")
+    static let backupNewer = text("더 새 버전에서 만든 백업입니다. 앱을 업데이트해 주세요.", "This backup was made by a newer version. Update the app.")
+    static let backupWrongFile = text("Bareum Remote Viewer 백업 파일이 아닙니다.", "This is not a Bareum Remote Viewer backup.")
+    static let restoreFailed = text("복원하지 못했습니다. 서버와 접속 코드는 전과 같습니다.",
+                                    "Could not restore. Your servers and access codes are unchanged.")
+    static let restoreUnfinished = text("복원을 끝내지 못했습니다. 앱을 다시 열면 복원 전으로 되돌립니다.",
+                                        "The restore did not finish. Reopen the app to go back to how it was before.")
+    static let restoreUndone = text("끝나지 않은 복원을 되돌렸습니다. 백업에서 다시 복원할 수 있습니다.",
+                                    "An unfinished restore was undone. You can restore from the backup again.")
+
+    static func backupDetail(servers: Int, codes: Int, korean: Bool = korean) -> String {
+        text("서버 \(servers)개와 접속 코드 \(codes)개를 담습니다. 이 파일과 암호가 있으면 누구나 이 컴퓨터들에 접속할 수 있습니다. 암호를 잊으면 파일을 열 수 없습니다.",
+             "Includes \(count(servers, "server")) and \(count(codes, "access code")). Anyone with this file and its password can connect to these computers. The file cannot be opened without the password.",
+             korean: korean)
+    }
+
+    static func backupMissing(_ names: [String], korean: Bool = korean) -> String {
+        text("접속 코드가 저장되지 않은 서버: ", "No saved access code: ", korean: korean) + names.joined(separator: ", ")
+    }
+
+    static func restoreDetail(additions: Int, fills: Int, korean: Bool = korean) -> String {
+        text("새 서버 \(additions)개를 추가하고, 이미 있는 서버 \(fills)개의 없거나 틀린 접속 코드를 채웁니다. 다른 서버는 바꾸지 않습니다.",
+             "Adds \(count(additions, "new server")) and fills in missing or incorrect access codes for \(count(fills, "existing server")). Other servers stay as they are.",
+             korean: korean)
+    }
+
+    static func restoreConflicts(_ number: Int, korean: Bool = korean) -> String {
+        text("접속 코드가 다른 서버 \(number)개도 백업의 코드로 바꾸기",
+             "Also replace different access codes on \(count(number, "server"))", korean: korean)
+    }
+}

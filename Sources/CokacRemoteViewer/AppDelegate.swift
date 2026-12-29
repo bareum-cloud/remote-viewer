@@ -219,7 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.orderFrontStandardAboutPanel(sender) // Bareum
     }
 
-    private func buildMenu(_ viewer: ViewerController) {
+    func buildMenu(_ viewer: ViewerController) { // Bareum
         let name = AppInfo.name
         let mainMenu = NSMenu()
 
@@ -258,6 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(Strings.editSelected, #selector(ViewerController.editSelected(_:)), "e") // Bareum
         add(Strings.pin, #selector(ViewerController.togglePinSelected(_:)), "p") // Bareum
         add(Strings.deleteSelected, #selector(ViewerController.deleteSelected(_:))) // Bareum
+        connectionMenu.addItem(.separator()) // Bareum
+        add(Strings.backUpMenu, #selector(ViewerController.backUpServers(_:))) // Bareum
+        add(Strings.restoreMenu, #selector(ViewerController.restoreServers(_:))) // Bareum
         addSubmenu(connectionMenu, to: mainMenu)
 
         // Needed for typing in local dialogs (connect sheet) and the page's own forms.
