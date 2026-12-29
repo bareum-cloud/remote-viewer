@@ -9,10 +9,11 @@ private final class RestoreFixture: RestoreStorage {
     var failAt: Int?
     var writes = 0
     var locked = false
+    var unreadable = Set<String>()
     var failJournal = false
 
     func get(_ server: Server) throws -> AccessCode? {
-        if locked { throw KeychainFailure(status: errSecNotAvailable) }
+        if locked || unreadable.contains(server.accessAccount) { throw KeychainFailure(status: errSecNotAvailable) }
         return values[server.accessAccount]
     }
 
@@ -243,6 +244,72 @@ final class AccessRestoreTests: XCTestCase {
             XCTAssertEqual(restore.recover(), .undone)
             XCTAssertTrue(codes.values[a.accessAccount] == original)
         }
+    }
+
+    // 접속 코드 값은 대조, 없음은 채움, 못 읽음은 서버마다 따로 선택한다.
+    func testUnreadableCodeDoesNotStopOtherRows() throws {
+        let (store, codes, restore) = try setup()
+        codes.unreadable.insert(a.accessAccount)
+        let plan = try restore.preview(backup([a,b]))
+        XCTAssertEqual(plan.fills + plan.conflicts, 0)
+        try restore.apply(plan, replaceDifferent: true)
+        XCTAssertEqual(store.server(id: a.id), a)
+        XCTAssertTrue(codes.values[a.accessAccount] == original)
+        XCTAssertNotNil(store.server(address: b.address))
+        XCTAssertThrowsError(try restore.backup())
+    }
+
+
+    func testUnselectedAndStaleUnreadableCodesStayIntact() throws {
+        let (store, codes, restore) = try setup()
+        try store.save(b)
+        codes.values[b.accessAccount] = original
+        codes.unreadable = [a.accessAccount, b.accessAccount]
+        let plan = try restore.preview(backup([a,b]))
+        XCTAssertEqual(plan.unreadable, [a,b])
+        try restore.apply(plan, replaceDifferent: true)
+        XCTAssertEqual(codes.writes, 0)
+        codes.unreadable.remove(a.accessAccount)
+        XCTAssertThrowsError(try restore.apply(plan, replaceUnreadable: [a.id]))
+        XCTAssertNil(codes.journal)
+        XCTAssertEqual(codes.writes, 0)
+        codes.unreadable.insert(a.accessAccount)
+        try restore.apply(plan, replaceUnreadable: [a.id])
+        let reopened = ServerStore(file: store.file)
+        let replaced = try XCTUnwrap(reopened.server(id: a.id))
+        XCTAssertTrue(try codes.get(replaced) == AccessCode("restored"))
+        XCTAssertTrue(codes.values[a.accessAccount] == original)
+        XCTAssertEqual(reopened.server(id: b.id), b)
+        XCTAssertThrowsError(try codes.get(b))
+        XCTAssertEqual(codes.writes, 1)
+        XCTAssertTrue(try restore.preview(backup([a,b])).unreadable == [b])
+        XCTAssertTrue(try restore.preview(backup([a,b], code: nil)).unreadable.isEmpty)
+    }
+
+    func testUnreadableReplacementRollsBackAtEveryWrite() throws {
+        let (store, codes, restore) = try setup()
+        codes.unreadable.insert(a.accessAccount)
+        let plan = try restore.preview(backup([a,b]))
+        let points = try capture(store, codes) { try restore.apply(plan, replaceUnreadable: [a.id]) }
+        XCTAssertEqual(points.count, 4)
+        for point in points {
+            let (list, vault, undo) = try point.reopen(file)
+            vault.unreadable.insert(a.accessAccount)
+            let more = try capture(list, vault) { XCTAssertEqual(undo.recover(), .undone) }
+            try assertRestored(list, vault)
+            for interrupted in more {
+                let (again, keys, retry) = try interrupted.reopen(file)
+                keys.unreadable.insert(a.accessAccount)
+                XCTAssertEqual(retry.recover(), .undone)
+                try assertRestored(again, keys)
+            }
+        }
+        let (next, keys, retry) = try XCTUnwrap(points.last).reopen(file)
+        let replaced = try XCTUnwrap(next.server(id: a.id))
+        keys.values[replaced.accessAccount] = AccessCode("edited")
+        XCTAssertEqual(retry.recover(), .undone)
+        XCTAssertEqual(next.server(id: a.id), replaced)
+        XCTAssertTrue(try keys.get(replaced) == AccessCode("edited"))
     }
 
     func testUnreadableListDefersRecoveryAcrossLaunches() throws {

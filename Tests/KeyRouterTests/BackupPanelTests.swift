@@ -7,11 +7,15 @@ import XCTest
 private final class PanelStore: RestoreStorage {
     let memory = MemoryAccessCodes()
     var readsFail = false
+    var unreadable = Set<String>()
     var writesFail = false
     var locksOnFailure = false
 
     private func check(_ fails: Bool) throws { if fails { throw KeychainFailure(status: errSecNotAvailable) } }
-    func get(_ server: Server) throws -> AccessCode? { try check(readsFail); return memory.get(server) }
+    func get(_ server: Server) throws -> AccessCode? {
+        try check(readsFail || unreadable.contains(server.accessAccount))
+        return memory.get(server)
+    }
     func put(_ value: AccessCode?, for server: Server) throws {
         if writesFail && locksOnFailure { readsFail = true }
         try check(writesFail)
@@ -240,6 +244,51 @@ final class BackupPanelTests: XCTestCase {
         sheet = try openRestore()
         XCTAssertTrue(sheet.replace.isHidden)
         XCTAssertFalse(sheet.action.isEnabled)
+    }
+
+    func testUnreadableChoicesAreIndependentAndInitiallyOff() throws {
+        try write([(a, "one"), (b, "two")])
+        for server in [a,b] {
+            try viewer.store.save(server)
+            codes.memory.put(AccessCode("old"), for: server)
+            codes.unreadable.insert(server.accessAccount)
+        }
+        let sheet = try openRestore()
+        XCTAssertFalse(sheet.window.isVisible)
+        XCTAssertTrue(sheet.replace.isHidden)
+        XCTAssertFalse(sheet.action.isEnabled)
+        let first = try XCTUnwrap(sheet.unreadableChoices[a.id])
+        let second = try XCTUnwrap(sheet.unreadableChoices[b.id])
+        XCTAssertEqual(first.state, .off)
+        XCTAssertEqual(second.state, .off)
+        XCTAssertTrue(first.title.contains(a.name) && first.title.contains("a.example"))
+        XCTAssertTrue(second.title.contains(b.name) && second.title.contains("b.example"))
+        first.performClick(nil)
+        XCTAssertTrue(sheet.action.isEnabled)
+        sheet.proceed(nil)
+        XCTAssertTrue(sheet.finished)
+        XCTAssertTrue(try codes.get(XCTUnwrap(viewer.store.server(id: a.id))) == AccessCode("one"))
+        XCTAssertEqual(viewer.store.server(id: b.id), b)
+        XCTAssertTrue(codes.memory.get(b) == AccessCode("old"))
+    }
+
+    func testUnreadableChoicesShowDistinctOriginsAndScrollFromFirstRow() throws {
+        var rows = [Server(name: "Same", address: "https://same.example/"),
+                    Server(name: "Same", address: "http://same.example/")]
+        rows += (0..<12).map { Server(name: String(repeating: "A", count: 120), address: "https://s\($0).example/") }
+        for row in rows {
+            try viewer.store.save(row)
+            codes.unreadable.insert(row.accessAccount)
+        }
+        try write(rows.map { ($0, "sample") })
+        let sheet = try openRestore()
+        let first = try XCTUnwrap(sheet.unreadableChoices[rows[0].id])
+        let second = try XCTUnwrap(sheet.unreadableChoices[rows[1].id])
+        XCTAssertNotEqual(first.title, second.title)
+        XCTAssertFalse(first.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(first.visibleRect.isEmpty)
+        XCTAssertLessThan(sheet.window.contentView?.frame.height ?? .infinity, 460)
+        XCTAssertEqual(sheet.window.contentView?.frame.width, TransferSheet.width + 40)
     }
 
     func testRestoreFailuresSayWhatIsLeft() throws {

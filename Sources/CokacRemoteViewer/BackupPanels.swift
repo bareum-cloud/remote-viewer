@@ -286,6 +286,8 @@ final class BackupSheet: TransferSheet {
 final class RestoreSheet: TransferSheet {
     let password: NSSecureTextField
     let replace = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private var unreadableGroup: UnreadableCodeChoices?
+    var unreadableChoices: [UUID: NSButton] { unreadableGroup?.choices ?? [:] }
     private let passwordRow: NSView
     private let restore: AccessRestore
     private let file: URL
@@ -341,21 +343,38 @@ final class RestoreSheet: TransferSheet {
         replace.title = Strings.restoreConflicts(preview.conflicts)
         replace.isHidden = preview.conflicts == 0
         replace.state = .off
+        showUnreadable(preview.unreadable)
         action.title = Strings.restore
         replaceChanged(nil)
         show(nil)
     }
 
+    private func showUnreadable(_ servers: [Server]) {
+        unreadableGroup?.removeFromSuperview()
+        unreadableGroup = nil
+        guard !servers.isEmpty else { return }
+        let group = UnreadableCodeChoices(servers, width: Self.width, target: self, action: #selector(replaceChanged(_:)))
+        unreadableGroup = group
+        body.addArrangedSubview(group)
+    }
+
+    private var selectedUnreadable: Set<UUID> {
+        Set(unreadableChoices.compactMap { $0.value.state == .on ? $0.key : nil })
+    }
+
     @objc func replaceChanged(_ sender: Any?) {
         guard let preview else { return }
         action.isEnabled = preview.additions + preview.fills > 0 || (preview.conflicts > 0 && replace.state == .on)
+            || !selectedUnreadable.isEmpty
     }
 
     private func apply(_ backup: AccessBackup, _ preview: AccessRestore.Preview) {
         let replaceDifferent = replace.state == .on
         do {
-            try restore.apply(preview, replaceDifferent: replaceDifferent)
-            Log.write("backup restored added=\(preview.additions) filled=\(preview.fills) replaced=\(replaceDifferent ? preview.conflicts : 0)")
+            let selected = selectedUnreadable
+            try restore.apply(preview, replaceDifferent: replaceDifferent, replaceUnreadable: selected)
+            let replaced = (replaceDifferent ? preview.conflicts : 0) + selected.count
+            Log.write("backup restored added=\(preview.additions) filled=\(preview.fills) replaced=\(replaced)")
             close()
         } catch {
             Self.log("backup not restored", error)

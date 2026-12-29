@@ -204,7 +204,7 @@ final class AccessLedger {
     }
 
     func valid(_ attempt: AccessAttempt, live: Server?, codes: AccessCodeStore) throws -> Bool {
-        guard let server = attempt.server, !isPaused(server), server.id == live?.id, server.address == live?.address,
+        guard let server = attempt.server, !isPaused(server), server.accessAccount == live?.accessAccount,
               generations[server.accessAccount, default: 0] == attempt.generation,
               latest[server.accessAccount] == attempt.id else { return false }
         return try codes.get(server) == attempt.record

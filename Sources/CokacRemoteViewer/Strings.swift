@@ -276,6 +276,8 @@ extension Strings {
     static let openBackup = text("열기", "Open")
     static let restore = text("복원", "Restore")
     static let restoreConfirm = text("백업에서 복원할까요?", "Restore from this backup?")
+    static let restoreUnreadable = text("지금 코드를 읽지 못한 서버입니다. 백업의 코드로 바꿀 서버만 선택해 주세요.",
+                                        "The current codes cannot be read. Select only the servers that should use the backup codes.")
     static let restoreNothing = text("이 백업에서 추가하거나 채울 것이 없습니다.", "There is nothing to add or fill in from this backup.")
     static let backupDamaged = text("암호가 다르거나 파일이 손상되었습니다.", "The password is wrong or the file is damaged.")
     static let backupNewer = text("더 새 버전에서 만든 백업입니다. 앱을 업데이트해 주세요.", "This backup was made by a newer version. Update the app.")

@@ -65,8 +65,9 @@ struct AccessRestore {
     struct Preview {
         fileprivate let changes: [RestoreJournal.Change]
         var additions: Int { changes.filter(\.added).count }
-        var fills: Int { changes.filter { !$0.added && !$0.conflict }.count }
+        var fills: Int { changes.filter { !$0.added && !$0.conflict && $0.unreadableSource == nil }.count }
         var conflicts: Int { changes.filter(\.conflict).count }
+        var unreadable: [Server] { changes.compactMap(\.unreadableSource) }
     }
 
     func preview(_ backup: AccessBackup) throws -> Preview {
@@ -75,9 +76,19 @@ struct AccessRestore {
         for row in backup.rows {
             if let existing = store.server(address: row.address) {
                 guard let value = row.code else { continue }
-                let old = try codes.get(existing)
-                guard !AccessCode.equivalent(old?.code, value) else { continue }
-                changes.append(.init(server: existing, added: false, before: old, code: value))
+                switch readSaved({ try codes.get(existing) }) {
+                case let .value(old):
+                    guard !AccessCode.equivalent(old.code, value) else { continue }
+                    changes.append(.init(server: existing, added: false, before: old, code: value))
+                case .missing:
+                    changes.append(.init(server: existing, added: false, before: nil, code: value))
+                case .unreadable:
+                    // 이전 값을 기록할 수 없으므로 새 항목에만 쓴다. 되돌릴 때는 원래 항목을 다시 가리킨다.
+                    var destination = existing
+                    destination.accessSlot = UUID()
+                    changes.append(.init(server: destination, added: false, before: nil, code: value,
+                                         unreadableSource: existing))
+                }
             } else {
                 changes.append(.init(server: row.server, added: true, before: nil, code: row.code))
             }
@@ -85,24 +96,33 @@ struct AccessRestore {
         return Preview(changes: changes)
     }
 
-    func apply(_ preview: Preview, replaceDifferent: Bool = false) throws {
+    func apply(_ preview: Preview, replaceDifferent: Bool = false, replaceUnreadable: Set<UUID> = []) throws {
         try checkReady()
-        let changes = preview.changes.filter { replaceDifferent || !$0.conflict }
+        let changes = preview.changes.filter { change in
+            if let source = change.unreadableSource { return replaceUnreadable.contains(source.id) }
+            return replaceDifferent || !change.conflict
+        }
         guard !changes.isEmpty else { return }
         // 확인 창을 띄운 사이에 달라진 값을 덮지 않는다.
         for change in changes {
             let server = change.server
-            guard store.server(address: server.address) == (change.added ? nil : server),
-                  store.server(id: server.id) == (change.added ? nil : server),
-                  try codes.get(server) == change.before else { throw Problem.stale }
+            let expected = change.added ? nil : (change.unreadableSource ?? server)
+            guard store.server(address: server.address) == expected,
+                  store.server(id: server.id) == expected else { throw Problem.stale }
+            if let source = change.unreadableSource {
+                guard case .unreadable = readSaved({ try codes.get(source) }) else { throw Problem.stale }
+            }
+            guard try codes.get(server) == change.before else { throw Problem.stale }
         }
         let journal = RestoreJournal(changes: changes)
         try codes.putJournal(JSONEncoder().encode(journal))
         do {
-            try store.restoreServers(adding: changes.filter(\.added).map(\.server))
+            try store.restoreServers(adding: changes.filter(\.added).map(\.server),
+                                     replacing: changes.filter { $0.unreadableSource != nil }.map(\.server))
             for change in changes {
                 if let code = change.code {
                     try write(AccessCode(code), for: change.server)
+                    if let source = change.unreadableSource { access.changed(source) }
                 }
             }
             try codes.putJournal(nil)

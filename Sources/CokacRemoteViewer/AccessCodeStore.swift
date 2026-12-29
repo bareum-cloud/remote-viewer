@@ -23,7 +23,9 @@ protocol AccessCodeStore: AnyObject {
 }
 
 extension Server {
-    var accessAccount: String { id.uuidString + "|" + address }
+    var accessAccount: String {
+        id.uuidString + "|" + (accessSlot.map { $0.uuidString + "|" } ?? "") + address
+    }
 }
 
 final class MemoryAccessCodes: RestoreStorage {

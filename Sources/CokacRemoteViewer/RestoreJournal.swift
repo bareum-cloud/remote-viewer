@@ -6,11 +6,12 @@ struct RestoreJournal: Codable {
         let added: Bool
         let before: AccessCode?
         let code: String?
+        var unreadableSource: Server?
         var conflict: Bool { !added && before != nil && before?.confirmedRejection != true }
     }
 
     struct Decision: Codable {
-        enum Action: String, Codable { case keep, replace, remove }
+        enum Action: String, Codable { case keep, replace, remove, relink }
         let action: Action
         let from: String?
         let to: String?
@@ -58,7 +59,7 @@ extension AccessRestore {
             let pairs = zip(journal.changes, decisions)
             for (change, decision) in pairs where decision.action == .replace {
                 let server = change.server
-                guard store.server(id: server.id)?.address == server.address,
+                guard store.server(id: server.id)?.accessAccount == server.accessAccount,
                       decision.matches(try codes.get(server)?.code) else { continue }
                 try write(change.before, for: server)
             }
@@ -70,8 +71,20 @@ extension AccessRestore {
                       decision.matches(try codes.get(change.server)?.code) else { return nil }
                 return change.server
             }
-            try store.restoreServers(removing: Set(removals.compactMap { store.server(id: $0.id)?.id }))
-            for server in removals where try codes.get(server) != nil {
+            // 이미 원래 항목으로 돌아간 뒤 꺼졌다면 새 항목 정리만 마친다.
+            var sources: [Server] = []
+            var discarded: [Server] = []
+            for (change, decision) in pairs where decision.action == .relink {
+                guard let source = change.unreadableSource else { throw Problem.unfinished }
+                let current = store.server(id: source.id)
+                guard current == source || current == change.server,
+                      decision.matches(try codes.get(change.server)?.code) else { continue }
+                if current == change.server { sources.append(source) }
+                discarded.append(change.server)
+            }
+            try store.restoreServers(removing: Set(removals.compactMap { store.server(id: $0.id)?.id }),
+                                     replacing: sources)
+            for server in removals + discarded where try codes.get(server) != nil {
                 try write(nil, for: server)
             }
             try codes.putJournal(nil)
@@ -87,11 +100,17 @@ extension AccessRestore {
     private func decide(_ change: RestoreJournal.Change) throws -> RestoreJournal.Decision {
         let server = change.server
         let current = store.server(id: server.id)
+        if change.unreadableSource != nil {
+            guard current == server else { return .init(action: .keep, from: nil, to: nil) }
+            let code = try codes.get(server)?.code
+            let unchanged = code == nil || AccessCode.equivalent(code, change.code)
+            return .init(action: unchanged ? .relink : .keep, from: code, to: nil)
+        }
         let code = try codes.get(server)?.code
         if change.added, current == server, code == nil || AccessCode.equivalent(code, change.code) {
             return .init(action: .remove, from: code, to: nil)
         }
-        if !change.added, current?.address == server.address, AccessCode.equivalent(code, change.code) {
+        if !change.added, current?.accessAccount == server.accessAccount, AccessCode.equivalent(code, change.code) {
             return .init(action: .replace, from: code, to: change.before?.code)
         }
         return .init(action: .keep, from: code, to: code)

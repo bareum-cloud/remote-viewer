@@ -11,6 +11,7 @@ struct Server: Codable, Equatable, Identifiable {
     }
 
     var id = UUID()
+    var accessSlot: UUID? // Bareum — 읽지 못한 항목을 보존한 채 새 코드로 바꾼 경우만 쓴다.
     var name: String
     var address: String
     var kind: Kind = .mac
@@ -33,6 +34,7 @@ struct Server: Codable, Equatable, Identifiable {
     fileprivate init(from decoder: Decoder, legacyList: Bool) throws { // Bareum
         let box = try decoder.container(keyedBy: CodingKeys.self)
         id = try box.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        accessSlot = try box.decodeIfPresent(UUID.self, forKey: .accessSlot) // Bareum
         name = try box.decode(String.self, forKey: .name)
         address = try box.decode(String.self, forKey: .address)
         kind = try box.decodeIfPresent(Kind.self, forKey: .kind) ?? .mac
@@ -144,9 +146,14 @@ final class ServerStore {
     }
 
     // Bareum — 복원은 목록만 한 번에 바꾸며 최근 접속은 그대로 둔다.
-    func restoreServers(adding: [Server] = [], removing: Set<UUID> = []) throws {
-        guard !adding.isEmpty || !removing.isEmpty else { return }
+    func restoreServers(adding: [Server] = [], removing: Set<UUID> = [], replacing: [Server] = []) throws {
+        guard !adding.isEmpty || !removing.isEmpty || !replacing.isEmpty else { return }
         try change { contents in
+            for server in replacing {
+                if let index = contents.servers.firstIndex(where: { $0.id == server.id }) {
+                    contents.servers[index] = server
+                }
+            }
             contents.servers.removeAll { removing.contains($0.id) }
             contents.servers.append(contentsOf: adding)
         }
