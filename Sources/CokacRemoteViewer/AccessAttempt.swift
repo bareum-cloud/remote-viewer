@@ -83,7 +83,10 @@ final class AccessLedger {
     private var active = Set<UUID>()
     var log: (String) -> Void = Log.write
 
-    init(now: @escaping () -> Date = Date.init) { limit = AccessLimit(now: now) }
+    init(limitFile: URL? = nil, now: @escaping () -> Date = Date.init,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        limit = AccessLimit(file: limitFile, now: now, uptime: uptime)
+    }
 
     func connected(_ flow: AccessFlow, server: Server?) {
         guard !flow.started else { return }
@@ -122,7 +125,7 @@ final class AccessLedger {
     // 대기 중에는 양식을 잠그지 않는다. 예약 뒤에도 같은 조건을 검사한다.
     func delay(server: Server?, origin: String, kind: AccessFormKind, link: String?,
                codes: AccessCodeStore) -> TimeInterval? {
-        let wait = limit.delay(origin)
+        guard let wait = limit.delay(origin) else { return nil }
         guard let server, !isPaused(server) else { return link == nil ? nil : wait }
         do {
             guard let record = try codes.get(server), let saved = kind.submitted(record.code) else {
@@ -152,9 +155,13 @@ final class AccessLedger {
         guard source == .saved || direct?.isEmpty == false else { return nil }
         guard source == .manual || limit.delay(address) == 0 else { return nil }
         let id = UUID()
+        var reserved = false
+        func reserve() -> Bool {
+            if !reserved { reserved = limit.start(id, address, manual: source == .manual) }
+            return reserved
+        }
         func withoutStorage() -> AccessAttempt? {
-            guard let direct else { return nil }
-            limit.start(id, address)
+            guard let direct, reserve() else { return nil }
             return AccessAttempt(id: id, document: document, sessionID: sessionID, source: source,
                                  token: direct, server: nil, generation: 0, record: nil, before: nil,
                                  matches: false, origin: address, unlisted: server == nil)
@@ -166,8 +173,10 @@ final class AccessLedger {
             let saved = record.flatMap { kind.submitted($0.code) }
             guard let token = direct ?? saved else { return nil }
             let matches = source == .saved || (saved != nil && kind.submitted(token) == saved)
-            if matches, let old = record {
-                guard source == .manual || retryDelay(old, wait: 0) == 0 else { return nil }
+            let matchingRecord = matches ? record : nil
+            if let matchingRecord, source != .manual, retryDelay(matchingRecord, wait: 0) != 0 { return nil }
+            guard reserve() else { return nil }
+            if let old = matchingRecord {
                 record?.pending = id
                 record?.sentAt = limit.now()
                 record?.pendingCount = old.pending == nil ? 1 : 2
@@ -176,12 +185,12 @@ final class AccessLedger {
                 changed(server)
             }
             latest[server.accessAccount] = id
-            limit.start(id, address)
             return AccessAttempt(id: id, document: document, sessionID: sessionID, source: source,
                                  token: token, server: server, generation: generations[server.accessAccount, default: 0],
                                  record: record, before: before, matches: matches, origin: address, unlisted: false)
         } catch {
             storageFailed(server, pause: source != .saved, error: error)
+            if reserved && direct == nil { limit.finish(id, address: address, .unsent) }
             return withoutStorage()
         }
     }
@@ -206,7 +215,7 @@ final class AccessLedger {
     func complete(_ attempt: AccessAttempt, _ outcome: AccessOutcome, live: Server?,
                   codes: AccessCodeStore, retryAfter: TimeInterval? = nil) -> Action {
         active.remove(attempt.id)
-        limit.finish(attempt, outcome, retryAfter: retryAfter)
+        limit.finish(attempt.id, address: attempt.origin, outcome, retryAfter: retryAfter)
         var reason = "skipped stale"
         defer { log("access \(attempt.source) \(outcome.rawValue) \(reason)") }
         guard attempt.server != nil else {

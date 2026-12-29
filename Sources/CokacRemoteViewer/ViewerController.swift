@@ -8,7 +8,7 @@ import WebKit
 final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
     let window: BareumViewerWindow // Bareum
     let list: ServerListView
-    let access = AccessLedger() // Bareum
+    let access: AccessLedger // Bareum
     let codes: AccessCodeStore // Bareum
     let store: ServerStore
     /// 연결하기 전에 묻는다. 거짓이면 연결하지 않는다(손쉬운 사용 권한이 아직 없다).
@@ -51,6 +51,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
          requestLocalNetwork: @escaping () -> Void = LocalNetworkPrivacy.request) {
         self.codes = codes // Bareum
         self.store = store
+        access = AccessLedger(limitFile: store.file.deletingLastPathComponent().appendingPathComponent("access-limits.json")) // Bareum
         access.recoverBeforeOpening(store: store, codes: codes) // Bareum
         self.capture = capture
         self.dataStore = dataStore

@@ -63,7 +63,7 @@ final class AccessPolicyTests: XCTestCase {
         for legacy in [false, true] {
             let codes = MemoryAccessCodes()
             var clock = Date()
-            var ledger = AccessLedger(now: { clock })
+            var ledger = AccessLedger(now: { clock }, uptime: { 0 })
             func automatic() -> AccessAttempt? {
                 ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes)
             }
@@ -74,7 +74,7 @@ final class AccessPolicyTests: XCTestCase {
                 let first = try XCTUnwrap(automatic())
                 _ = ledger.complete(first, .unknown, live: server, codes: codes)
                 clock.addTimeInterval(5)
-                ledger = AccessLedger(now: { clock })
+                ledger = AccessLedger(now: { clock }, uptime: { 0 })
                 clock.addTimeInterval(-5)
             }
             clock.addTimeInterval(59)
@@ -104,7 +104,7 @@ final class AccessPolicyTests: XCTestCase {
 
     func testNewSessionWaitsForUnfinishedRequestAndNeverRepeatsInFlight() throws {
         var clock = Date()
-        let ledger = AccessLedger(now: { clock }), codes = MemoryAccessCodes()
+        let ledger = AccessLedger(now: { clock }, uptime: { 0 }), codes = MemoryAccessCodes()
         codes.put(AccessCode("sample"), for: server)
         func automatic() -> AccessAttempt? {
             ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes)
@@ -119,7 +119,7 @@ final class AccessPolicyTests: XCTestCase {
 
     func testTwoFailuresThenLostResponseAndManualCancel() throws {
         var clock = Date()
-        let ledger = AccessLedger(now: { clock }), codes = MemoryAccessCodes()
+        let ledger = AccessLedger(now: { clock }, uptime: { 0 }), codes = MemoryAccessCodes()
         codes.put(AccessCode("sample"), for: server)
         for _ in 0..<2 {
             let wrong = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server,
@@ -141,7 +141,7 @@ final class AccessPolicyTests: XCTestCase {
     func testHostLimitAndManualRecovery() throws {
         let codes = MemoryAccessCodes()
         var clock = Date()
-        let ledger = AccessLedger(now: { clock })
+        let ledger = AccessLedger(now: { clock }, uptime: { 0 })
         let other = Server(name: "B", address: "https://example.org:444/")
         codes.put(AccessCode("sample"), for: server)
         func submit(_ target: Server, _ value: String, _ outcome: AccessOutcome) throws {
@@ -163,5 +163,84 @@ final class AccessPolicyTests: XCTestCase {
         XCTAssertNil(auto(other))
         clock.addTimeInterval(1)
         XCTAssertNotNil(auto(other))
+    }
+
+    func testHostFailuresAndInFlightAttemptSurviveRestart() throws {
+        var clock = Date(timeIntervalSinceReferenceDate: 10_000)
+        let codes = MemoryAccessCodes()
+        let other = "https://example.org:444/"
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/access-limits.json")
+        var ledger = AccessLedger(limitFile: file, now: { clock }, uptime: { 0 })
+        for index in 0..<3 {
+            let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: nil,
+                                                 kind: .single, manual: "sample", codes: codes, origin: server.address))
+            if index < 2 { _ = ledger.complete(sent, .denied, live: nil, codes: codes) }
+            clock.addTimeInterval(1)
+        }
+        let contents = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(contents.contains("sample"))
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(attributes[.posixPermissions] as? Int, 0o600)
+        ledger = AccessLedger(limitFile: file, now: { clock }, uptime: { 0 })
+        XCTAssertEqual(ledger.delay(server: nil, origin: other, kind: .single, link: "sample", codes: codes), 57)
+        XCTAssertNil(ledger.begin(sessionID: 2, document: "b", server: nil, kind: .single,
+                                  link: "sample", codes: codes, origin: other))
+        clock.addTimeInterval(57)
+        XCTAssertEqual(ledger.delay(server: nil, origin: other, kind: .single, link: "sample", codes: codes), 0)
+    }
+
+    func testRetryAfterSurvivesRestartAndBackwardClock() throws {
+        var clock = Date(timeIntervalSinceReferenceDate: 10_000)
+        var uptime: TimeInterval = 100
+        let codes = MemoryAccessCodes()
+        let other = "https://example.org:444/"
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/access-limits.json")
+        var ledger = AccessLedger(limitFile: file, now: { clock }, uptime: { uptime })
+        let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: nil,
+                                             kind: .single, manual: "sample", codes: codes, origin: server.address))
+        _ = ledger.complete(sent, .retry, live: nil, codes: codes, retryAfter: 80)
+        clock.addTimeInterval(-120)
+        ledger = AccessLedger(limitFile: file, now: { clock }, uptime: { uptime })
+        XCTAssertEqual(ledger.delay(server: nil, origin: other, kind: .single, link: "sample", codes: codes), 80)
+        clock.addTimeInterval(-20)
+        uptime += 79
+        XCTAssertNil(ledger.begin(sessionID: 2, document: "b", server: nil, kind: .single,
+                                  link: "sample", codes: codes, origin: other))
+        uptime += 1
+        XCTAssertEqual(ledger.delay(server: nil, origin: other, kind: .single, link: "sample", codes: codes), 0)
+        ledger = AccessLedger(limitFile: file, now: { clock }, uptime: { uptime })
+        XCTAssertEqual(ledger.delay(server: nil, origin: other, kind: .single, link: "sample", codes: codes), 0)
+    }
+
+    func testUnavailableAttemptHistoryPreventsAutomaticSend() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = directory.appendingPathComponent("access-limits.json")
+        let codes = MemoryAccessCodes()
+        codes.put(AccessCode("sample"), for: server)
+        var ledger = AccessLedger(limitFile: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        XCTAssertNil(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: codes))
+        XCTAssertNil(try codes.get(server)?.pending)
+        ledger = AccessLedger(limitFile: file)
+        XCTAssertNil(ledger.delay(server: server, origin: server.address, kind: .single, link: nil, codes: codes))
+        XCTAssertNotNil(ledger.begin(sessionID: 2, document: "b", server: server, kind: .single,
+                                    manual: "sample", codes: codes))
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeDirectory)
+    }
+
+    func testUnverifiedCookieSuccessDoesNotClearFailingAttempts() throws {
+        let clock = Date(timeIntervalSinceReferenceDate: 10_000)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/access-limits.json")
+        let codes = MemoryAccessCodes()
+        let ledger = AccessLedger(limitFile: file, now: { clock }, uptime: { 0 })
+        for outcome: AccessOutcome in [.denied, .denied, .denied, .bypassed] {
+            let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: nil, kind: .single,
+                                                 manual: "sample", codes: codes, origin: server.address))
+            _ = ledger.complete(sent, outcome, live: nil, codes: codes)
+        }
+        let reopened = AccessLedger(limitFile: file, now: { clock }, uptime: { 0 })
+        XCTAssertEqual(reopened.delay(server: nil, origin: server.address, kind: .single,
+                                      link: "sample", codes: codes), 60)
     }
 }
