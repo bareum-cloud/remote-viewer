@@ -45,6 +45,22 @@ final class HostAddressTests: XCTestCase {
         }
     }
 
+    func testRecognizesOnlyCompleteGeneratedLinkCodes() {
+        let origin = "https://example.org/"
+        for bad in ["A", "AB4C9", "AB4C900", "AB4C9U", "AB4C9I", "AB4%2FC90",
+                    "AB4C90/extra", "/AB4C90", "AB4C90%20", String(repeating: "a", count: 31),
+                    String(repeating: "g", count: 32)] {
+            let path = HostAddress.parse(origin + "t/" + bad)
+            XCTAssertEqual(path?.originText, origin)
+            XCTAssertNil(path?.code, bad)
+        }
+        for bad in ["A", "AB4C9U", "AB4C90%20"] {
+            XCTAssertNil(HostAddress.parse(origin + "?token=" + bad)?.code)
+        }
+        let legacy = String(repeating: "ab01234f", count: 4)
+        XCTAssertEqual(HostAddress.parse(origin + "t/" + legacy)?.code, legacy)
+    }
+
     func testRefusesThisMac() {
         let names: Set<String> = ["my-mac", "my-mac.local"]
         let local: Set<String> = ["127.0.0.1", "192.0.2.10", "100.64.0.1", "fe80::1"]

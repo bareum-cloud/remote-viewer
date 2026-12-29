@@ -4,7 +4,11 @@ import vm from 'node:vm';
 
 export function script(file, name) {
   const source = readFileSync(new URL('../Sources/CokacRemoteViewer/' + file + '.swift', import.meta.url), 'utf8');
-  return source.split('let ' + name + ' = #"""')[1].split('"""#')[0];
+  const raw = source.split('let ' + name + ' = #"""')[1].split('"""#')[0];
+  if (file !== 'LoginHelp' || name !== 'paste') return raw;
+  const link = readFileSync(new URL('../Sources/CokacRemoteViewer/AccessLink.swift', import.meta.url), 'utf8');
+  const pattern = link.match(/let codePattern = #"([^"]+)"#/)[1];
+  return raw.replace(String.raw`\#(AccessLink.codePattern)`, () => pattern);
 }
 
 export function fixture({six = false, password = false, origin = 'https://example.org/'} = {}) {

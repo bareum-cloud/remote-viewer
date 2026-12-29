@@ -58,9 +58,11 @@ enum LoginHelp {
       try {
         const path = decodeURIComponent(url.pathname);
         const tokens = [...url.searchParams].filter(([key]) => key.toLowerCase() === 'token');
+        let code;
         if (/\/t\//i.test(path)) {
-          if (!tokens.length) return /^\/t\/([a-z0-9]+)\/?$/i.exec(path)?.[1];
-        } else if (tokens.length === 1 && /^[a-z0-9]+$/i.test(tokens[0][1])) return tokens[0][1];
+          if (!tokens.length) code = /^\/t\/([a-z0-9]+)\/?$/i.exec(path)?.[1];
+        } else if (tokens.length === 1) code = tokens[0][1];
+        if (code && new RegExp('\#(AccessLink.codePattern)', 'i').exec(code)?.[0] === code) return code;
       } catch {}
     }
     function notice(text) {
@@ -93,7 +95,7 @@ enum LoginHelp {
         code = codeIn(url);
         if (!code) return notice(noCode);
       }
-      if (six && (!address || (!legacy.test(code) && !/^[a-z0-9]{6}$/i.test(code)))) return notice(noCode);
+      if (six && !address) return notice(noCode);
       const previousValues = fields.map(f => f.value);
       let submitted = false;
       const mark = () => { submitted = true; };

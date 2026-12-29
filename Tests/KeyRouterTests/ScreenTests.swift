@@ -217,6 +217,40 @@ final class ScreenTests: XCTestCase {
 }
 
 extension ScreenTests {
+    func testAddressLinkIsLeftIntactUntilEditingEnds() throws {
+        let editor = ServerEditor(server: servers[0])
+        let field = editor.addressField
+        let origin = servers[0].address
+        let code = String(repeating: "ab01234f", count: 4)
+        editor.access.load(AccessCode("previous"), origin: origin)
+        field.stringValue = origin + "t/"
+        field.selectText(nil)
+        let input = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        input.setSelectedRange(NSRange(location: input.string.utf16.count, length: 0))
+        for (index, character) in code.enumerated() {
+            input.insertText(String(character), replacementRange: input.selectedRange())
+            XCTAssertEqual(input.string, origin + "t/" + code.prefix(index + 1))
+            XCTAssertEqual(try editor.access.change(at: origin), .keep)
+        }
+        XCTAssertTrue(editor.window.makeFirstResponder(editor.nameField))
+        XCTAssertEqual(field.stringValue, origin)
+        XCTAssertEqual(try editor.access.change(at: origin), .replace(code))
+    }
+
+    func testKeyLinkShowsDifferentAddressAndCanStillBeSaved() throws {
+        let editor = ServerEditor(server: servers[0])
+        let access = editor.access
+        let origin = servers[0].address
+        access.load(nil, origin: origin)
+        access.hidden.stringValue = "https://other.example:444/t/" + FakeHost.code
+        access.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: access.hidden))
+        XCTAssertEqual(access.hint.stringValue, Strings.accessLinkAddressMismatch("https://other.example:444/"))
+        XCTAssertFalse(access.hint.stringValue.contains(FakeHost.code))
+        XCTAssertEqual(try access.change(at: origin), .replace(FakeHost.code))
+        access.addressChanged("https://other.example:444/")
+        XCTAssertEqual(access.hint.stringValue, Strings.importedAccess("other.example:444"))
+    }
+
     func testAccessFieldHidesValueAndSplitsPastedLink() throws {
         let sample = UUID().uuidString
         let editor = ServerEditor(server: servers[0])
@@ -231,6 +265,7 @@ extension ScreenTests {
         XCTAssertTrue(access.visible.stringValue.isEmpty)
         access.hidden.stringValue = "https://other.example:444/t/" + FakeHost.code
         access.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: access.hidden))
+        access.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: access.hidden))
         XCTAssertTrue(access.hidden.stringValue == FakeHost.code)
         XCTAssertTrue(access.hint.stringValue.contains("other.example:444"))
         XCTAssertFalse(access.hint.stringValue.contains(FakeHost.code))

@@ -59,19 +59,7 @@ struct HostAddress: Equatable {
         clean.port = port
         clean.path = "/"
         guard let origin = clean.url else { return nil }
-        return HostAddress(origin: origin, code: code(in: parts))
-    }
-
-    private static func code(in parts: URLComponents) -> String? {
-        var found: String?
-        if parts.path.lowercased().hasPrefix("/t/") {
-            found = parts.path.dropFirst(3).split(separator: "/").first.map(String.init)
-        }
-        if found == nil {
-            found = parts.queryItems?.first { $0.name.lowercased() == "token" }?.value
-        }
-        guard let code = found?.trimmingCharacters(in: .whitespacesAndNewlines), !code.isEmpty else { return nil }
-        return code
+        return HostAddress(origin: origin, code: AccessLink.code(in: parts)) // Bareum
     }
 
     private static func isIPv6(_ text: String) -> Bool {

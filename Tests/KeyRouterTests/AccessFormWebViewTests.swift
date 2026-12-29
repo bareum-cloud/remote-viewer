@@ -123,7 +123,7 @@ final class AccessFormWebViewTests: XCTestCase {
                 let codes = FaultStore()
                 try setup(codes: codes)
                 defer { close() }
-                let original = AccessCode("wrong")
+                let original = AccessCode("WR0NG1")
                 if !link {
                     viewer.connect(server: server)
                     until { self.viewer.current?.loginShowing == true && self.viewer.current?.loginSerial != nil }
@@ -329,7 +329,7 @@ final class AccessFormWebViewTests: XCTestCase {
         """))
         XCTAssertEqual(posts.count, 0)
         for index in 0..<6 {
-            let text = index == 4 ? "abcDEF0123456789" : "00aa0\(index)"
+            let text = index == 4 ? "abcDEF0123456789abcDEF0123456789" : "00aa0\(index)"
             XCTAssertTrue(check("pasteTest(\(index),location.origin + '/t/\(text)')"))
             until { self.posts.count == index + 1 && self.check("!authForm.classList.contains('pending')") }
             XCTAssertTrue(posts.last?.token == (index == 4 ? text : text.uppercased()))
@@ -485,14 +485,15 @@ final class AccessFormWebViewTests: XCTestCase {
         try setup()
         defer { close() }
         host.authDelay = 3
-        try viewer.writeAccess(AccessCode("wrong"), for: server)
-        viewer.connect(text: server.address + "t/wrong")
+        let wrongLink = server.address + "t/WR0NG1"
+        try viewer.writeAccess(AccessCode("WR0NG1"), for: server)
+        viewer.connect(text: wrongLink)
         until { self.posts.count == 1 }
         viewer.disconnect()
         until { self.viewer.leaving.isEmpty }
         XCTAssertNotNil(try viewer.codes.get(server)?.pending)
-        viewer.connect(text: server.address + "t/wrong")
-        until { self.viewer.current?.loginShowing == true }
+        viewer.connect(text: wrongLink)
+        until { self.viewer.current?.loginShowing == true && self.viewer.current?.accessFlow.waiting != nil }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(posts.count, 1)
         XCTAssertNil(viewer.window.attachedSheet)

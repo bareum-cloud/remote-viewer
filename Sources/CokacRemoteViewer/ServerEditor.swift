@@ -5,7 +5,7 @@ final class ServerEditor: NSObject {
     let window: NSWindow
     let access = AccessCodeField() // Bareum
     let nameField = NSTextField()
-    let addressField = NSTextField()
+    let addressField = AccessAddressField() // Bareum
     let kindControl = NSSegmentedControl(labels: Server.Kind.allCases.map(\.label), trackingMode: .selectOne,
                                          target: nil, action: nil)
     let languagePopup = NSPopUpButton()
@@ -27,7 +27,7 @@ final class ServerEditor: NSObject {
         nameField.stringValue = server?.name ?? name
         nameField.placeholderString = Strings.nameHint // Bareum
         addressField.stringValue = server?.address ?? address
-        addressField.delegate = self // Bareum
+        configureAddressEditing() // Bareum
         addressField.placeholderString = Strings.addressHint // Bareum
         for field in [nameField, addressField] {
             field.usesSingleLineMode = true
@@ -122,6 +122,7 @@ final class ServerEditor: NSObject {
 
     @objc func save(_ sender: Any?) {
         do {
+            guard window.makeFirstResponder(nil) else { return } // Bareum
             updateAccessAddress() // Bareum
             guard let address = HostAddress.parse(addressField.stringValue) else { throw ConnectionTarget.BadAddress() }
             let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)

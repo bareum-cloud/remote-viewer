@@ -31,14 +31,24 @@ struct AccessDraft {
 }
 
 extension ServerEditor: NSTextFieldDelegate {
+    func configureAddressEditing() {
+        (addressField.cell as? AccessAddressCell)?.didPaste = { [weak self] in self?.updateAccessAddress() }
+        addressField.delegate = self
+    }
+
     func controlTextDidChange(_ notification: Notification) {
+        let text = addressField.currentEditor()?.string ?? addressField.stringValue
+        access.addressChanged(HostAddress.parse(text)?.originText)
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
         updateAccessAddress()
     }
 
     func updateAccessAddress() {
-        let parsed = HostAddress.parse(addressField.stringValue)
+        let editor = addressField.currentEditor()
+        let parsed = HostAddress.parse(editor?.string ?? addressField.stringValue)
         if let parsed, let code = parsed.code {
-            let editor = addressField.currentEditor()
             editor?.undoManager?.removeAllActions()
             addressField.stringValue = parsed.originText
             editor?.string = parsed.originText

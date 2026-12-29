@@ -281,10 +281,10 @@ final class ConnectionTests: XCTestCase {
 
     /// 틀린 코드는 한 번만 넣고 사람에게 맡긴다. 안내가 뜨고, 끊으면 남은 보안 입력이 꺼진다.
     func testWrongCodeIsTriedOnceThenDisconnectAtTheForm() throws {
-        viewer.connect(text: host.origin.absoluteString + "?token=wrong")
+        viewer.connect(text: host.origin.absoluteString + "?token=WR0NG1")
         wait("코드 확인") { self.host.requests.contains { $0.path == "/api/auth" } }
         RunLoop.main.run(until: Date().addingTimeInterval(0.4))
-        XCTAssertTrue(host.requests.filter { $0.path == "/api/auth" }.map(\.token) == ["wrong"])
+        XCTAssertTrue(host.requests.filter { $0.path == "/api/auth" }.map(\.token) == ["WR0NG1"])
         XCTAssertEqual(viewer.current?.loginShowing, true)
         let page = try XCTUnwrap(viewer.current?.webView)
         XCTAssertEqual(js("document.querySelectorAll('#authForm #bareum-login-help').length", in: page) as? Int, 1)
@@ -360,7 +360,7 @@ final class ConnectionTests: XCTestCase {
     }
 
     func testPastingAddressAfterWrongCodeReplacesWholeFieldWithoutLoggingIt() throws {
-        viewer.connect(text: host.origin.absoluteString + "?token=wrong")
+        viewer.connect(text: host.origin.absoluteString + "?token=WR0NG1")
         wait("로그인 양식") { self.viewer.current?.loginShowing == true }
         let page = try XCTUnwrap(viewer.current?.webView)
         wait("잘못된 코드") { self.js("!$('authError').hidden", in: page) as? Bool == true }
@@ -850,7 +850,9 @@ extension ConnectionTests {
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
         editor.selectAll(nil)
         editor.insertText("https://other.example/t/" + FakeHost.code, replacementRange: editor.selectedRange())
-        XCTAssertTrue(field.stringValue == FakeHost.code)
+        XCTAssertTrue(views.compactMap { $0 as? NSTextField }.contains {
+            $0.stringValue == Strings.accessLinkAddressMismatch("https://other.example/")
+        })
         let button = try XCTUnwrap(views.compactMap { $0 as? NSButton }.first { $0.title == Strings.save })
         button.performClick(nil)
         wait("저장한 주소에 다시 로그인") { self.viewer.current?.remoteShowing == true }

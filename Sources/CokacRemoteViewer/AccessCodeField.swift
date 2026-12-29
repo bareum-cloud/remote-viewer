@@ -21,6 +21,7 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
     private let remove = NSButton(title: Strings.remove, target: nil, action: nil)
     private var draft = AccessDraft()
     private var address: String?
+    private var linkOrigin: String?
     private var originalHint = ""
     private var field: NSTextField { hidden.isHidden ? visible : hidden }
 
@@ -52,6 +53,7 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
 
     func load(_ saved: AccessCode?, origin: String? = nil) {
         address = origin
+        linkOrigin = nil
         if let saved { draft.fill(saved.code, origin: origin, stored: true) }
         hidden.stringValue = saved?.code ?? ""
         hint.textColor = saved?.rejected == true ? .systemRed : .secondaryLabelColor
@@ -61,6 +63,7 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
     }
 
     func importCode(_ code: String, origin: String) {
+        linkOrigin = nil
         draft.fill(code, origin: origin)
         originalHint = Strings.importedAccess(HostAddress.displayText(origin))
         addressChanged(origin)
@@ -69,8 +72,24 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
     func addressChanged(_ next: String?) {
         address = next
         field.stringValue = draft.display(at: next)
+        updateHint()
+    }
+
+    private func updateHint() {
         hint.textColor = .secondaryLabelColor
-        hint.stringValue = draft.matches(next) ? originalHint : Strings.accessAddressChanged
+        if !draft.matches(address) {
+            hint.stringValue = Strings.accessAddressChanged
+        } else if let linkOrigin {
+            let source = HostAddress.displayText(linkOrigin)
+            if let address, address != linkOrigin {
+                hint.textColor = .systemOrange
+                hint.stringValue = Strings.accessLinkAddressMismatch(linkOrigin)
+            } else {
+                hint.stringValue = Strings.importedAccess(source)
+            }
+        } else {
+            hint.stringValue = originalHint
+        }
     }
 
     @objc func toggle() {
@@ -92,18 +111,28 @@ final class AccessCodeField: NSObject, NSTextFieldDelegate {
         visible.stringValue = ""
         hint.stringValue = ""
         originalHint = ""
+        linkOrigin = nil
         draft.edit("")
     }
 
     func controlTextDidChange(_ notification: Notification) {
-        hint.stringValue = ""
-        if let address = HostAddress.parse(field.stringValue), let code = address.code {
-            field.stringValue = code
-            hint.textColor = .secondaryLabelColor
-            hint.stringValue = Strings.importedAccess(HostAddress.displayText(address.originText))
+        let text = field.currentEditor()?.string ?? field.stringValue
+        let link = HostAddress.parse(text)
+        let code = link?.code
+        linkOrigin = code == nil ? nil : link?.originText
+        originalHint = ""
+        draft.edit(code ?? text)
+        updateHint()
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) {
+        if linkOrigin != nil {
+            let editor = field.currentEditor()
+            editor?.undoManager?.removeAllActions()
+            field.stringValue = draft.display(at: address)
+            editor?.string = field.stringValue
+            editor?.undoManager?.removeAllActions()
         }
-        originalHint = hint.stringValue
-        draft.edit(field.stringValue)
     }
 
     func change(at origin: String? = nil) throws -> AccessChange {

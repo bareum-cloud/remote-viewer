@@ -249,4 +249,8 @@ extension Strings {
     static func importedAccess(_ address: String) -> String {
         text("\(address)의 링크에서 가져온 코드입니다.", "Code from the link for \(address).")
     }
+    static func accessLinkAddressMismatch(_ address: String) -> String {
+        text("입력한 서버 주소가 링크의 주소(\(address))와 다릅니다.",
+             "The server address differs from the address in the link (\(address)).")
+    }
 }

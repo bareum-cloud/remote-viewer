@@ -114,6 +114,7 @@ test('addresses without a single usable code leave the field untouched', () => {
   const path = '/t/' + 'a'.repeat(6);
   for (const text of [
     '192.0.2.7:7444', address + '/t/invalid-code', address + '/?token=invalid+code',
+    address + '/t/A', address + '/t/AB4C9U', address + '/?token=AB4C900',
     address + '/?token=first&token=second',
     address + path + path, address + path + '?token=second',
     address + path + '\n' + 'http://other.example:7444' + path,
