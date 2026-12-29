@@ -24,15 +24,24 @@ enum AccessLogin {
     const fixed = {mode:'same-origin', credentials:'same-origin', redirect:'error', cache:'no-store'};
     async function classify(response, target) {
       if (response.redirected || response.url !== target) return 'unknown';
-      if (response.status === 429 || response.status >= 500) return 'retry';
+      if (response.status === 429) {
+        const raw = response.headers?.get('Retry-After')?.trim();
+        const seconds = /^\d+$/.test(raw) ? Number(raw) : Math.ceil((Date.parse(raw) - Date.now()) / 1000);
+        return 'limited:' + (Number.isSafeInteger(seconds) && seconds >= 0 ? seconds : 60);
+      }
+      if (response.status >= 500) return 'retry';
       if (![200,401].includes(response.status)) return 'unknown';
       try {
         const body = await response.json();
         if (!body || typeof body !== 'object' || Array.isArray(body)) return 'unknown';
-        if (response.status === 200)
-          return body.ok === true || !Object.keys(body).length ? 'accepted' : 'unknown';
+        if (response.status === 200) {
+          if (body.ok !== true && Object.keys(body).length) return 'unknown';
+          if (body.codeVerified === true) return 'verified';
+          return 'codeVerified' in body ? 'bypassed' : 'accepted';
+        }
+        if (body.error === 'Authentication required.') return 'ambiguous';
         if (body.error === 'Direct access has expired.') return 'expired';
-        if (['Incorrect passcode.', 'Invalid access token.', 'Authentication required.'].includes(body.error))
+        if (['Incorrect passcode.', 'Invalid access token.'].includes(body.error))
           return 'denied';
       } catch {}
       return 'unknown';

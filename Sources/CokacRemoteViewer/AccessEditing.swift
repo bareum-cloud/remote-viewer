@@ -5,6 +5,9 @@ extension ViewerController {
     func configureAccess(_ editor: ServerEditor) throws {
         if let old = editor.original {
             editor.access.load(try codes.get(old), origin: old.address)
+        } else if let current, current.origin.absoluteString == editor.addressField.stringValue,
+                  let value = current.accessFlow.acceptedCode {
+            editor.access.importCode(value, origin: current.origin.absoluteString)
         }
         editor.updateAccessAddress()
         editor.onSave = { [weak self, weak editor] next in

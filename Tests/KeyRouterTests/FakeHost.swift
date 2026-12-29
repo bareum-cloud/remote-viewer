@@ -196,6 +196,7 @@ final class FakeHost {
                 status = "\(redirectStatus) Temporary Redirect"
                 extra = "Location: \(authRedirect.absoluteString)\r\n"
             } else if request.token == Self.code || request.token == Self.code.uppercased() {
+                body = #"{"ok":true,"codeVerified":true}"#
                 extra = "Set-Cookie: fake=yes; Path=/; Max-Age=31536000; HttpOnly\r\n"
             } else {
                 status = request.token == "limited" ? "429 Too Many Requests" : "401 Unauthorized"

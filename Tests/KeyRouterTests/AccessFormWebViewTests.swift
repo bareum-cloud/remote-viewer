@@ -100,8 +100,7 @@ final class AccessFormWebViewTests: XCTestCase {
                       return true;
                     })()
                     """))
-                    until { self.viewer.window.attachedSheet != nil }
-                    if let sheet = viewer.window.attachedSheet { viewer.window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+                    XCTAssertNil(viewer.window.attachedSheet)
                     until { (try? self.viewer.codes.get(self.server)) != nil }
                 }
                 until { self.viewer.current?.remoteShowing == true }
@@ -110,7 +109,10 @@ final class AccessFormWebViewTests: XCTestCase {
                 XCTAssertTrue(posts.first?.token == (digits ? FakeHost.code.uppercased() : FakeHost.code))
                 XCTAssertTrue(host.requests.contains { $0.path == "/api/status" && $0.cookie.contains("fake=yes") })
                 if mode != "manual" { XCTAssertTrue(check("edits === 0")) }
-                if mode == "link" { XCTAssertTrue(try viewer.codes.get(server)?.code == "unused") }
+                if mode == "link" {
+                    until { self.viewer.window.attachedSheet != nil }
+                    XCTAssertTrue(try viewer.codes.get(server)?.code == "unused")
+                }
             }
         }
     }
@@ -141,15 +143,9 @@ final class AccessFormWebViewTests: XCTestCase {
                 codes.fault = nil
                 viewer.disconnect()
                 viewer.connect(server: server)
-                until { self.viewer.current?.loginShowing == true && self.viewer.current?.loginSerial != nil }
-                XCTAssertEqual(posts.count, 1)
-                XCTAssertTrue(viewer.window.subtitle.isEmpty)
-                submit(FakeHost.code)
-                until { self.viewer.current?.remoteShowing == true }
-                XCTAssertEqual(posts.count, 2)
-                XCTAssertEqual(codes.calls, calls)
-                XCTAssertNil(viewer.window.attachedSheet)
-                XCTAssertTrue(codes.memory.get(server) == original)
+                until { self.posts.count == 2 && self.viewer.window.attachedSheet != nil }
+                XCTAssertGreaterThan(codes.calls, calls)
+                XCTAssertTrue(codes.memory.get(server)?.rejected == true)
             }
         }
     }
@@ -481,7 +477,8 @@ final class AccessFormWebViewTests: XCTestCase {
         }
         viewer.disconnect()
         viewer.connect(server: server)
-        until { self.posts.count == 2 }
+        until { self.viewer.current?.accessFlow.waiting != nil }
+        XCTAssertEqual(posts.count, 1)
     }
 
     func testUnconfirmedAutomaticRequestBlocksSameLink() throws {

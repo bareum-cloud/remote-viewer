@@ -1,0 +1,131 @@
+import XCTest
+@testable import CokacRemoteViewer
+
+final class AccessPolicyTests: XCTestCase {
+    let server = Server(name: "A", address: "https://example.org/")
+
+    func testFirstSuccessAndConflict() throws {
+        for link in [false, true] {
+            for old in [nil, AccessCode("existing"), AccessCode("existing", rejected: true)] {
+                let ledger = AccessLedger(), codes = MemoryAccessCodes()
+                codes.put(old, for: server)
+                let attempt = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
+                    manual: link ? nil : "entered", link: link ? "entered" : nil, codes: codes))
+                XCTAssertEqual(ledger.complete(attempt, .accepted, live: server, codes: codes), old == nil ? .none : .ask)
+                XCTAssertTrue(codes.get(server) == (old ?? AccessCode("entered")))
+            }
+        }
+    }
+
+    func testVerifiedAndUnverifiedMatrix() throws {
+        for link in [false, true] {
+            for state in ["empty", "certain", "ambiguous", "pending", "normal"] {
+                for same in [true, false] {
+                    for outcome in [AccessOutcome.accepted, .verified, .bypassed] {
+                        let ledger = AccessLedger(), codes = MemoryAccessCodes()
+                        var log: [String] = []
+                        ledger.log = { log.append($0) }
+                        var old = AccessCode("existing", rejected: ["certain", "ambiguous"].contains(state))
+                        if state == "certain" { old.definite = true }
+                        if state == "pending" { old.pending = UUID() }
+                        let before = state == "empty" ? nil : old
+                        codes.put(before, for: server)
+                        let value = same ? old.code : "replacement"
+                        let attempt = ledger.begin(sessionID: 1, document: "a", server: server, kind: .single,
+                            manual: link ? nil : value, link: link ? value : nil, codes: codes)
+                        if link && same && (old.rejected || old.pending != nil) {
+                            XCTAssertNil(attempt)
+                            continue
+                        }
+                        let action = ledger.complete(try XCTUnwrap(attempt), outcome, live: server, codes: codes)
+                        let save = outcome != .bypassed && (before == nil || same || (state == "certain" && outcome == .verified))
+                        XCTAssertEqual(action, save || outcome == .bypassed ? .none : .ask)
+                        XCTAssertTrue(codes.get(server) == (save ? AccessCode(value) : before))
+                        XCTAssertEqual(log.count, 1)
+                        XCTAssertFalse(log.joined().contains(value))
+                    }
+                }
+            }
+        }
+    }
+
+    func testUnregisteredAttempt() throws {
+        let codes = FaultStore(), ledger = AccessLedger()
+        let a = server.address
+        let attempt = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: nil, kind: .single,
+            manual: "sample", codes: codes, origin: a))
+        XCTAssertEqual(ledger.complete(attempt, .verified, live: nil, codes: codes), .none)
+        XCTAssertEqual(codes.calls, 0)
+        XCTAssertTrue(attempt.unlisted && attempt.origin == a)
+    }
+
+    func testRetriesAndLegacyPending() throws {
+        for legacy in [false, true] {
+            let codes = MemoryAccessCodes()
+            var clock = Date()
+            var ledger = AccessLedger(now: { clock })
+            func automatic() -> AccessAttempt? {
+                ledger.begin(sessionID: 2, document: "b", server: server, kind: .single, codes: codes)
+            }
+            var saved = AccessCode("sample")
+            if legacy { saved.pending = UUID() }
+            codes.put(saved, for: server)
+            if !legacy {
+                let first = try XCTUnwrap(automatic())
+                _ = ledger.complete(first, .unknown, live: server, codes: codes)
+                clock.addTimeInterval(5)
+                ledger = AccessLedger(now: { clock })
+                clock.addTimeInterval(-5)
+            }
+            clock.addTimeInterval(59)
+            XCTAssertNil(automatic())
+            clock.addTimeInterval(1)
+            let retry = try XCTUnwrap(automatic())
+            _ = ledger.complete(retry, .unknown, live: server, codes: codes)
+            clock.addTimeInterval(61)
+            XCTAssertNil(automatic())
+        }
+    }
+
+    func testResumeOnlyOnNewConnectionAndAmbiguousRefusal() throws {
+        let ledger = AccessLedger(), flow = AccessFlow(), codes = MemoryAccessCodes()
+        ledger.connected(flow, server: server)
+        ledger.storageFailed(server)
+        ledger.connected(flow, server: server)
+        XCTAssertTrue(ledger.isPaused(server))
+        ledger.connected(AccessFlow(), server: server)
+        XCTAssertFalse(ledger.isPaused(server))
+        codes.put(AccessCode("sample"), for: server)
+        let sent = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, codes: codes))
+        XCTAssertEqual(ledger.complete(sent, .ambiguous, live: server, codes: codes), .edit)
+        XCTAssertTrue(codes.get(server)?.rejected == true)
+        XCTAssertFalse(codes.get(server)?.confirmedRejection == true)
+    }
+
+    func testHostLimitAndManualRecovery() throws {
+        let codes = MemoryAccessCodes()
+        var clock = Date()
+        let ledger = AccessLedger(now: { clock })
+        let other = Server(name: "B", address: "https://example.org:444/")
+        codes.put(AccessCode("sample"), for: server)
+        func submit(_ target: Server, _ value: String, _ outcome: AccessOutcome) throws {
+            let a = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: target, kind: .single,
+                manual: value, codes: codes))
+            _ = ledger.complete(a, outcome, live: target, codes: codes)
+        }
+        func auto(_ target: Server, link: String? = nil) -> AccessAttempt? {
+            ledger.begin(sessionID: 2, document: "b", server: target, kind: .single, link: link, codes: codes)
+        }
+        for _ in 0..<4 { try submit(server, "other", .denied) }
+        XCTAssertNil(auto(other, link: "sample"))
+        try submit(other, "sample", .verified)
+        XCTAssertNil(auto(server))
+        try submit(server, "sample", .verified)
+        let sent = try XCTUnwrap(auto(server))
+        _ = ledger.complete(sent, .retry, live: server, codes: codes, retryAfter: 80)
+        clock.addTimeInterval(79)
+        XCTAssertNil(auto(other))
+        clock.addTimeInterval(1)
+        XCTAssertNotNil(auto(other))
+    }
+}

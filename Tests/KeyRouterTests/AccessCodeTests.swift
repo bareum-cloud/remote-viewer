@@ -57,8 +57,8 @@ final class AccessCodeTests: XCTestCase {
         }
         let different = try XCTUnwrap(ledger.begin(sessionID: 2, document: "b", server: server, kind: .six,
                                                   link: "123456", codes: codes))
-        XCTAssertEqual(ledger.complete(different, .accepted, live: server, codes: codes), .none)
-        XCTAssertEqual(ledger.complete(first, .denied, live: server, codes: codes), .edit)
+        XCTAssertEqual(ledger.complete(different, .accepted, live: server, codes: codes), .ask)
+        XCTAssertEqual(ledger.complete(first, .denied, live: server, codes: codes), .none)
         XCTAssertNil(ledger.begin(sessionID: 3, document: "c", server: server, kind: .six, link: "abcdef", codes: codes))
         let manual = try XCTUnwrap(ledger.begin(sessionID: 3, document: "c", server: server, kind: .six,
                                                manual: "ABCDEF", codes: codes))
@@ -152,7 +152,7 @@ final class AccessCodeTests: XCTestCase {
             try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: server, kind: .single, manual: value, codes: codes))
         }
         let first = try start(sample), second = try start("other")
-        XCTAssertEqual(ledger.complete(second, .accepted, live: server, codes: codes), .ask)
+        XCTAssertEqual(ledger.complete(second, .accepted, live: server, codes: codes), .none)
         XCTAssertEqual(ledger.complete(first, .accepted, live: server, codes: codes), .none)
         ledger.changed(server)
         XCTAssertFalse(try ledger.valid(second, live: server, codes: codes))
@@ -188,7 +188,7 @@ final class AccessCodeTests: XCTestCase {
                             let failed = fault == .read || same
                             let calls = store.calls
                             let action = ledger.complete(attempt, outcome, live: server, codes: store)
-                            XCTAssertEqual(action, !failed && !link && outcome == .accepted ? .ask : .none, row)
+                            XCTAssertEqual(action, !failed && outcome == .accepted ? .ask : .none, row)
                             if failed {
                                 XCTAssertEqual(store.calls, calls, row)
                                 store.fault = nil

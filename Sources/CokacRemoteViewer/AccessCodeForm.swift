@@ -104,13 +104,20 @@ enum AccessCodeForm {
         if (!fields.includes(document.activeElement)) fields[0].focus();
       }
     }
-    window.bareumLogin = {inspect,reserve,finish};
+    function countdown(documentID, message) {
+      if (documentID === doc && !touched && !leaving && !held) notice(message);
+    }
+    window.bareumLogin = {inspect,reserve,finish,countdown};
     function cancel(event) { event.preventDefault(); event.stopImmediatePropagation(); }
     for (const name of ['beforeinput','input','compositionstart','compositionend','paste']) {
       window.addEventListener(name, event => {
         if (event.target?.form?.id !== 'authForm') return;
         if (held) return cancel(event);
-        touched = true;
+        if (!touched) {
+          touched = true;
+          notice('');
+          window.dispatchEvent(new Event('bareum-ready'));
+        }
         if (name === 'compositionstart') composing = true;
         if (name === 'compositionend') composing = false;
         const box = identifyAccessForm();

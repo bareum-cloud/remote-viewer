@@ -273,6 +273,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
         self.target?.code = nil // 코드는 연결 하나에만 준다.
         recorded = false
         current = session
+        access.connected(session.accessFlow, server: loginServer(session)) // Bareum
         window.session = session // Bareum
         session.webView.autoresizingMask = [.width, .height]
         window.contentView!.addSubview(session.webView)

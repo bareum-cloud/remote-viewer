@@ -134,10 +134,11 @@ test('automatic request needs its own reservation, leaves every field empty and 
 test('manual attempts use the body, preserve the response and drain out of order before leave', async () => {
   const p = fixture({six:true});
   const cases = [
+    [200,{ok:true,codeVerified:true},'verified'],[200,{ok:true,codeVerified:false},'bypassed'],
     [200,{},'accepted'],[200,{ok:true},'accepted'],[200,{ok:false},'unknown'],[200,[],'unknown'],
     [401,{error:'Incorrect passcode.'},'denied'],[401,{error:'Invalid access token.'},'denied'],
-    [401,{error:'Authentication required.'},'denied'],[401,{error:'Direct access has expired.'},'expired'],
-    [401,{},'unknown'],[429,null,'retry'],[503,null,'retry'],[200,{},'unknown',true]
+    [401,{error:'Authentication required.'},'ambiguous'],[401,{error:'Direct access has expired.'},'expired'],
+    [401,{},'unknown'],[429,null,'limited:60'],[503,null,'retry'],[200,{},'unknown',true]
   ];
   const works = cases.map((_,i)=>p.submit('sample'+i));
   await tick();
@@ -194,4 +195,15 @@ test('replacement of a field cancels the reservation before isolated submission'
   assert.equal(p.form.inert,false);
   assert.equal(await p.send('ticket',kind,'sample'),'unsent');
   assert.equal(p.requests.length,0);
+});
+
+test('automatic limits use Retry-After and preserve verification', async () => {
+  for (const [status,body,expected] of [[429,{},'limited:95'],[200,{ok:true,codeVerified:true},'verified']]) {
+    const p = fixture();
+    const {doc,serial,kind} = p.login.inspect();
+    p.login.reserve(doc,serial,'t');
+    const result = p.send('t',kind,'sample');
+    p.requests[0].done(status,body,false,'95');
+    assert.equal(await result,expected);
+  }
 });

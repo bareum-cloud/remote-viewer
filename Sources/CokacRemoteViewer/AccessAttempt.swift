@@ -6,6 +6,14 @@ final class AccessFlow {
     var use: Use?
     var used: Bool { use != nil }
     var reserving = false
+    var acceptedCode: String?
+    var waiting: DispatchWorkItem?
+    var started = false
+
+    func cancelWait() {
+        waiting?.cancel()
+        waiting = nil
+    }
 
     func undoAutomatic(_ id: UUID) -> Bool {
         guard use == .automatic(id) else { return false }
@@ -31,12 +39,14 @@ enum AccessFormKind: String {
 }
 
 enum AccessOutcome: String {
-    case accepted, denied, expired, retry, unknown, unsent
+    case accepted, verified, bypassed, denied, ambiguous, expired, retry, unknown, unsent
+
+    var success: Bool { self == .accepted || self == .verified || self == .bypassed }
 
     var message: String {
         switch self {
-        case .accepted: return Strings.connecting
-        case .denied: return Strings.accessRejected
+        case .accepted, .verified, .bypassed: return Strings.connecting
+        case .denied, .ambiguous: return Strings.accessRejected
         case .expired: return Strings.accessExpired
         case .retry: return Strings.accessRetry
         case .unknown: return Strings.accessPending
@@ -55,12 +65,26 @@ struct AccessAttempt {
     let server: Server?
     let generation: Int
     let record: AccessCode?
-    let previousPending: UUID?
+    let before: AccessCode?
     let matches: Bool
+    let origin: String
+    let unlisted: Bool
 }
 
 // 저장소 변경과 최신 요청 번호는 메인 스레드에서만 바꾼다.
 final class AccessLedger {
+    private let limit: AccessLimit
+    private var active = Set<UUID>()
+    var log: (String) -> Void = Log.write
+
+    init(now: @escaping () -> Date = Date.init) { limit = AccessLimit(now: now) }
+
+    func connected(_ flow: AccessFlow, server: Server?) {
+        guard !flow.started else { return }
+        flow.started = true
+        if let server { savedInEditor(server) }
+    }
+
     private var generations: [String:Int] = [:]
     private var latest: [String:UUID] = [:]
     private var paused: Set<String> = []
@@ -74,7 +98,8 @@ final class AccessLedger {
 
     func isPaused(_ server: Server) -> Bool { paused.contains(server.accessAccount) }
 
-    func storageFailed(_ server: Server, pause: Bool = true) {
+    func storageFailed(_ server: Server, pause: Bool = true, error: Error? = nil) {
+        if let failure = error as? KeychainFailure { log("access storage error \(failure.status)") }
         if pause, paused.insert(server.accessAccount).inserted {
             changed(server) // 장애 전의 응답과 저장 동의도 무효로 한다.
         }
@@ -86,40 +111,74 @@ final class AccessLedger {
         if warned.remove(server.accessAccount) != nil { onWarning?(server, false) }
     }
 
+    // 대기 중에는 양식을 잠그지 않는다. 예약 뒤에도 같은 조건을 검사한다.
+    func delay(server: Server?, origin: String, kind: AccessFormKind, link: String?,
+               codes: AccessCodeStore) -> TimeInterval? {
+        let wait = limit.delay(origin)
+        guard let server, !isPaused(server) else { return link == nil ? nil : wait }
+        do {
+            guard let record = try codes.get(server), let saved = kind.submitted(record.code) else {
+                return link == nil ? nil : wait
+            }
+            if let link, kind.submitted(link) != saved { return wait }
+            return retryDelay(record, wait: wait)
+        } catch {
+            storageFailed(server, pause: link != nil, error: error)
+            return link == nil ? nil : wait
+        }
+    }
+
+    private func retryDelay(_ record: AccessCode, wait: TimeInterval) -> TimeInterval? {
+        guard !record.rejected else { return nil }
+        guard let pending = record.pending else { return wait }
+        guard (record.pendingCount ?? 1) < 2, !active.contains(pending) else { return nil }
+        return max(wait, (record.sentAt ?? limit.started).addingTimeInterval(60).timeIntervalSince(limit.now()))
+    }
+
     func begin(sessionID: Int, document: String, server: Server?, kind: AccessFormKind,
-               manual: String? = nil, link: String? = nil, codes: AccessCodeStore) -> AccessAttempt? {
+               manual: String? = nil, link: String? = nil, codes: AccessCodeStore, origin: String = "") -> AccessAttempt? {
         let source: AccessAttempt.Source = manual != nil ? .manual : link == nil ? .saved : .link
         let direct = manual ?? link.flatMap(kind.submitted)
+        let address = server?.address ?? origin
         guard source == .saved || direct?.isEmpty == false else { return nil }
+        guard source == .manual || limit.delay(address) == 0 else { return nil }
         let id = UUID()
-        // 서버를 연결하지 않은 시도는 응답이 와도 저장하거나 동의를 묻지 않는다.
         func withoutStorage() -> AccessAttempt? {
             guard let direct else { return nil }
+            limit.start(id, address)
             return AccessAttempt(id: id, document: document, sessionID: sessionID, source: source,
-                                 token: direct, server: nil, generation: 0, record: nil, previousPending: nil, matches: false)
+                                 token: direct, server: nil, generation: 0, record: nil, before: nil,
+                                 matches: false, origin: address, unlisted: server == nil)
         }
         guard let server, !isPaused(server) else { return withoutStorage() }
         do {
             var record = try codes.get(server)
+            let before = record
             let saved = record.flatMap { kind.submitted($0.code) }
             guard let token = direct ?? saved else { return nil }
-            // 수동 요청 본문은 그대로 보존하고 비교할 때만 양쪽에 같은 규칙을 적용한다.
             let matches = source == .saved || (saved != nil && kind.submitted(token) == saved)
-            let previousPending = record?.pending
-            if matches {
-                guard source == .manual || (record?.rejected == false && record?.pending == nil) else { return nil }
+            if matches, let old = record {
+                guard source == .manual || retryDelay(old, wait: 0) == 0 else { return nil }
                 record?.pending = id
+                record?.sentAt = limit.now()
+                record?.pendingCount = old.pending == nil ? 1 : 2
                 try codes.put(record, for: server)
+                active.insert(id)
                 changed(server)
             }
-            if matches || source == .manual { latest[server.accessAccount] = id }
+            latest[server.accessAccount] = id
+            limit.start(id, address)
             return AccessAttempt(id: id, document: document, sessionID: sessionID, source: source,
                                  token: token, server: server, generation: generations[server.accessAccount, default: 0],
-                                 record: record, previousPending: previousPending, matches: matches)
+                                 record: record, before: before, matches: matches, origin: address, unlisted: false)
         } catch {
-            storageFailed(server, pause: source != .saved)
+            storageFailed(server, pause: source != .saved, error: error)
             return withoutStorage()
         }
+    }
+
+    func abandon(_ ids: Dictionary<UUID, AccessAttempt>.Keys) {
+        active.subtract(ids)
     }
 
     func valid(_ attempt: AccessAttempt, live: Server?, codes: AccessCodeStore) throws -> Bool {
@@ -132,28 +191,55 @@ final class AccessLedger {
     enum Action { case none, ask, edit }
 
     func complete(_ attempt: AccessAttempt, _ outcome: AccessOutcome, live: Server?,
-                  codes: AccessCodeStore) -> Action {
+                  codes: AccessCodeStore, retryAfter: TimeInterval? = nil) -> Action {
+        active.remove(attempt.id)
+        limit.finish(attempt, outcome, retryAfter: retryAfter)
+        var reason = "skipped stale"
+        defer { log("access \(attempt.source) \(outcome.rawValue) \(reason)") }
+        guard attempt.server != nil else {
+            reason = attempt.unlisted ? "skipped unlisted" : "skipped unavailable"
+            return .none
+        }
         guard let live else { return .none }
         do {
             guard try valid(attempt, live: live, codes: codes) else { return .none }
-            guard attempt.matches, var record = attempt.record else {
-                return outcome == .accepted && attempt.source == .manual ? .ask : .none
+            let next: AccessCode?
+            if attempt.matches, let record = attempt.record, record.pending == attempt.id {
+                switch outcome {
+                case .accepted, .verified:
+                    next = AccessCode(record.code)
+                    reason = "saved matching"
+                case .denied, .ambiguous:
+                    var denied = AccessCode(record.code, rejected: true)
+                    denied.definite = outcome == .denied
+                    next = denied
+                    reason = "saved refusal"
+                case .expired, .retry, .unsent, .bypassed:
+                    next = attempt.before
+                    reason = "skipped unverified"
+                case .unknown:
+                    reason = "skipped pending"
+                    return .none
+                }
+            } else {
+                guard outcome == .accepted || outcome == .verified else {
+                    reason = "skipped unconfirmed"
+                    return .none
+                }
+                // 옛 응답은 빈 곳만 채운다. 다른 값은 대조와 기존 값의 확실한 거절이 모두 필요하다.
+                guard attempt.before == nil || (attempt.before?.confirmedRejection == true && outcome == .verified) else {
+                    reason = "skipped conflict"
+                    return .ask
+                }
+                next = AccessCode(attempt.token)
+                reason = attempt.before == nil ? "saved first" : "saved after refusal"
             }
-            guard record.pending == attempt.id else { return .none }
-            switch outcome {
-            case .accepted, .denied:
-                record.rejected = outcome == .denied
-                record.pending = nil
-            case .expired, .retry, .unsent:
-                // 직접 재시도에 대한 일시 오류로 앞선 미결을 풀지 않는다.
-                record.pending = attempt.previousPending
-            case .unknown: return .none
-            }
-            try codes.put(record, for: live)
+            try codes.put(next, for: live)
             changed(live)
-            return outcome == .denied ? .edit : .none
+            return outcome == .denied || outcome == .ambiguous ? .edit : .none
         } catch {
-            storageFailed(live)
+            reason = "skipped storage"
+            storageFailed(live, error: error)
             return .none
         }
     }
@@ -166,19 +252,23 @@ extension ViewerController {
     }
 
     func loginServer(_ session: RemoteSession) -> Server? {
-        guard session === current, let id = session.serverID, let server = store.server(id: id),
-              server.address == session.origin.absoluteString else { return nil }
-        return server
+        guard session === current else { return nil }
+        return store.server(address: session.origin.absoluteString)
     }
 
     private func showing(_ attempt: AccessAttempt) -> Bool {
         currentID == attempt.sessionID && current?.loginDocument == attempt.document && screenVisible && !quitting
     }
 
-    // 떠나는 중에도 저장부터 끝낸다. 새 값은 같은 화면에서 동의받아야 한다.
-    func completeLogin(_ attempt: AccessAttempt, outcome: AccessOutcome) {
+    // 떠나는 중에도 저장부터 끝낸다. 충돌 확인만 같은 화면에서 한다.
+    func completeLogin(_ attempt: AccessAttempt, outcome: AccessOutcome, retryAfter: TimeInterval? = nil) {
+        let live = attempt.server.flatMap { store.server(id: $0.id) }
+        let action = access.complete(attempt, outcome, live: live, codes: codes, retryAfter: retryAfter)
+        if attempt.unlisted, currentID == attempt.sessionID, current?.origin.absoluteString == attempt.origin,
+           outcome == .accepted || outcome == .verified {
+            current?.accessFlow.acceptedCode = attempt.token
+        }
         guard let server = attempt.server else { return }
-        let action = access.complete(attempt, outcome, live: store.server(id: server.id), codes: codes)
         guard showing(attempt), window.attachedSheet == nil, let live = store.server(id: server.id) else { return }
         switch action {
         case .none: break
@@ -194,7 +284,8 @@ extension ViewerController {
                 do {
                     guard try self.access.valid(attempt, live: self.store.server(id: server.id), codes: self.codes) else { return }
                     try self.writeAccess(AccessCode(attempt.token), for: server)
-                } catch { self.access.storageFailed(server) }
+                    self.access.log("access saved confirmed replacement")
+                } catch { self.access.storageFailed(server, error: error) }
             }
         }
     }

@@ -728,7 +728,7 @@ extension ConnectionTests {
         wait("링크로 접속") { self.viewer.current?.remoteShowing == true }
         XCTAssertEqual(host.requests.filter { $0.path == "/api/auth" }.count, 2)
         XCTAssertNil(viewer.window.attachedSheet)
-        XCTAssertTrue(try viewer.codes.get(server)?.rejected == true)
+        XCTAssertTrue(try viewer.codes.get(server) == AccessCode(FakeHost.code))
     }
 
     func testRateLimitDoesNotReject() throws {
@@ -741,28 +741,25 @@ extension ConnectionTests {
         XCTAssertNil(viewer.window.attachedSheet)
     }
 
-    func testManualSuccessAndDeclineEvenIfNextScreenFailed() throws {
+    func testManualSuccessSavedEvenIfNextScreenFailed() throws {
         let server = try register()
         viewer.connect(server: server)
         wait("직접 입력") { self.viewer.current?.loginShowing == true }
         let page = try XCTUnwrap(viewer.current?.webView)
         _ = js("load = () => {}; $('authToken').value = '\(FakeHost.code)'; $('authForm').requestSubmit()", in: page)
-        wait("저장 확인") { self.viewer.window.attachedSheet != nil }
+        wait("저장 완료") { (try? self.viewer.codes.get(server))?.code == FakeHost.code }
         XCTAssertFalse(viewer.current?.remoteShowing == true)
-        if let sheet = viewer.window.attachedSheet { viewer.window.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        XCTAssertNil(try viewer.codes.get(server))
+        XCTAssertNil(viewer.window.attachedSheet)
         XCTAssertFalse(try String(contentsOf: viewer.store.file).contains(FakeHost.code))
     }
 
-    func testManualSuccessStoresOnlyOnAcceptance() throws {
+    func testManualSuccessStoresWithoutSheet() throws {
         let server = try register()
         viewer.connect(server: server)
         wait("직접 입력") { self.viewer.current?.loginShowing == true }
         let page = try XCTUnwrap(viewer.current?.webView)
         _ = js("$('authToken').value = '\(FakeHost.code)'; $('authForm').requestSubmit()", in: page)
-        wait("저장 확인") { self.viewer.window.attachedSheet != nil }
-        if let sheet = viewer.window.attachedSheet { viewer.window.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+        XCTAssertNil(viewer.window.attachedSheet)
         wait("저장 완료") { (try? self.viewer.codes.get(server))?.code == FakeHost.code }
         Log.flush()
         XCTAssertFalse(try String(contentsOf: Log.url).contains(FakeHost.code))

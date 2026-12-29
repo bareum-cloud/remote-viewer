@@ -18,8 +18,8 @@ export function fixture({six = false, password = false, origin = 'https://exampl
   }}}};
   window.fetch = (input, options) => new Promise((resolve,reject) => {
     const url = input instanceof Request ? input.url : input;
-    requests.push({url,options,reject, done(status, body = {}, redirected = false) {
-      const response = {url,redirected,status,json:async () => body,clone:()=>({...response})};
+    requests.push({url,options,reject, done(status, body = {}, redirected = false, retryAfter = null) {
+      const response = {url,redirected,status,headers:{get:()=>retryAfter},json:async () => body,clone:()=>({...response})};
       resolve(response);
     }});
   });

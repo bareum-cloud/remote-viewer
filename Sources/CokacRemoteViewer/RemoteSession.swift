@@ -199,6 +199,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         capsHost.reset(capture) // Bareum
         let hadPicture = remoteShowing
         remoteShowing = false
+        accessFlow.cancelWait() // Bareum
+        accessFlow.acceptedCode = nil // Bareum
         loginShowing = false
         leaveCompletion = completion
         // 창에서 떼어 낸 뒤에도 정리가 끝날 때까지 웹 화면의 처리를 중단하지 않는다.
@@ -239,6 +241,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     private func stopLoginMessages() { // Bareum
         acceptingResults = false
+        owner?.access.abandon(manualLogins.keys) // Bareum
         manualLogins.removeAll()
         let content = webView.configuration.userContentController
         content.removeAllScriptMessageHandlers()

@@ -6,6 +6,11 @@ struct AccessCode: Codable, Equatable {
     var rejected: Bool
     var pending: UUID? // Bareum — 이전 레코드는 미결 없음으로 읽는다.
 
+    var definite: Bool?
+    var pendingCount: Int?
+    var sentAt: Date?
+    var confirmedRejection: Bool { rejected && definite == true }
+
     init(_ code: String, rejected: Bool = false) {
         self.code = code
         self.rejected = rejected
