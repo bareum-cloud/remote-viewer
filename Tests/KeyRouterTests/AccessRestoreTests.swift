@@ -1,0 +1,268 @@
+import Security
+import XCTest
+@testable import CokacRemoteViewer
+
+private final class RestoreFixture: RestoreStorage {
+    var values: [String: AccessCode] = [:]
+    var journal: Data?
+    var changed: (() -> Void)?
+    var failAt: Int?
+    var writes = 0
+    var locked = false
+    var failJournal = false
+
+    func get(_ server: Server) throws -> AccessCode? {
+        if locked { throw KeychainFailure(status: errSecNotAvailable) }
+        return values[server.accessAccount]
+    }
+
+    func put(_ value: AccessCode?, for server: Server) throws {
+        writes += 1
+        if writes == failAt { throw KeychainFailure(status: errSecNotAvailable) }
+        values[server.accessAccount] = value
+        changed?()
+    }
+
+    func hasJournal() -> Bool { journal != nil }
+    func readJournal() throws -> Data? {
+        if locked { throw KeychainFailure(status: errSecNotAvailable) }
+        return journal
+    }
+    func putJournal(_ data: Data?) throws {
+        if failJournal { throw KeychainFailure(status: errSecNotAvailable) }
+        journal = data
+        changed?()
+    }
+}
+
+final class AccessRestoreTests: XCTestCase {
+    let a = Server(name: "A", address: "https://example.org/")
+    let b = Server(name: "B", address: "https://other.example/", kind: .windows, pinned: true)
+    var file: URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "/servers.json") }
+    let original = AccessCode("previous", rejected: true)
+
+    private func backup(_ servers: [Server], code: String? = "restored") throws -> AccessBackup {
+        let memory = MemoryAccessCodes()
+        for server in servers { memory.put(code.map { AccessCode($0) }, for: server) }
+        return try AccessBackup(servers: servers, codes: memory)
+    }
+
+    func testMergeTableAndRepeat() throws {
+        var certain = original
+        certain.definite = true
+        var pending = AccessCode("previous")
+        pending.pending = UUID()
+        let normal = AccessCode("previous")
+        let store = ServerStore(file: file)
+        try store.save(a)
+        var renamed = a
+        renamed.name = "other"
+        for old in [nil, certain, original, pending, normal] {
+            for code in [nil, "previous", "restored"] {
+                for overwrite in [false, true] {
+                    let codes = RestoreFixture()
+                    codes.values[a.accessAccount] = old
+                    let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+                    let data = try backup([renamed], code: code)
+                    let plan = try restore.preview(data)
+                    let different = code != nil && code != old?.code
+                    let fill = different && (old == nil || old == certain)
+                    XCTAssertEqual(plan.fills, fill ? 1 : 0)
+                    XCTAssertEqual(plan.conflicts, different && !fill ? 1 : 0)
+                    try restore.apply(plan, replaceDifferent: overwrite)
+                    XCTAssertEqual(store.servers, [a])
+                    let expected = fill || (different && overwrite) ? code.map { AccessCode($0) } : old
+                    XCTAssertTrue(try codes.get(a) == expected)
+                    let writes = codes.writes
+                    try restore.apply(restore.preview(data), replaceDifferent: overwrite)
+                    XCTAssertEqual(codes.writes, writes)
+                    XCTAssertNil(codes.journal)
+                }
+            }
+        }
+    }
+
+    func testInvalidRowsAndStalePreview() throws {
+        let store = ServerStore(file: file), codes = RestoreFixture()
+        try store.save(a)
+        let restore = AccessRestore(store: store, codes: codes, access: AccessLedger())
+        var bad = b
+        bad.address += "t/sample"
+        XCTAssertThrowsError(try backup([a, bad]))
+        XCTAssertThrowsError(try backup([a, a]))
+        XCTAssertThrowsError(try backup([a, b], code: "bad/value"))
+        let plan = try restore.preview(backup([a,b]))
+        XCTAssertEqual(plan.additions, 1)
+        codes.values[a.accessAccount] = original
+        XCTAssertThrowsError(try restore.apply(plan))
+        XCTAssertEqual(store.servers, [a])
+        XCTAssertEqual(codes.writes, 0)
+        XCTAssertNil(codes.journal)
+    }
+
+    private func setup() throws -> (ServerStore, RestoreFixture, AccessRestore) {
+        let store = ServerStore(file: file), codes = RestoreFixture()
+        try store.save(a)
+        try store.addRecent(b.address)
+        codes.values[a.accessAccount] = original
+        return (store, codes, AccessRestore(store: store, codes: codes, access: AccessLedger()))
+    }
+
+    func testFailureRollsBackAndJournalComesFirst() throws {
+        for index in 0...2 {
+            let (store, codes, restore) = try setup()
+            codes.failJournal = index == 0
+            codes.failAt = index
+            XCTAssertThrowsError(try restore.apply(restore.preview(backup([a,b])), replaceDifferent: true))
+            try assertRestored(store, codes)
+            if index == 0 { XCTAssertEqual(codes.writes, 0) }
+        }
+    }
+
+    private struct Snapshot {
+        let list: Data
+        let journal: Data
+        let values: [String: AccessCode]
+
+        func reopen(_ url: URL) throws -> (ServerStore, RestoreFixture, AccessRestore) {
+            try PrivateFile.write(list, to: url)
+            let store = ServerStore(file: url), codes = RestoreFixture()
+            codes.journal = journal
+            codes.values = values
+            return (store, codes, AccessRestore(store: store, codes: codes, access: AccessLedger()))
+        }
+    }
+
+    private func capture(_ store: ServerStore, _ codes: RestoreFixture, work: () throws -> Void) throws -> [Snapshot] {
+        var snapshots = [Snapshot]()
+        let save = {
+            guard let journal = codes.journal else { return }
+            do {
+                snapshots.append(Snapshot(list: try Data(contentsOf: store.file), journal: journal, values: codes.values))
+            } catch { XCTFail("목록을 읽지 못했습니다") }
+        }
+        codes.changed = save
+        store.onChange = save
+        defer { codes.changed = nil; store.onChange = nil }
+        try work()
+        return snapshots
+    }
+
+    private func restoredSnapshots() throws -> [Snapshot] {
+        let (store, codes, restore) = try setup()
+        let plan = try restore.preview(backup([a,b]))
+        let snapshots = try capture(store, codes) { try restore.apply(plan, replaceDifferent: true) }
+        XCTAssertEqual(snapshots.count, 4)
+        XCTAssertNotEqual(store.server(address: b.address)?.id, b.id)
+        XCTAssertFalse(try String(contentsOf: store.file, encoding: .utf8).contains("restored"))
+        return snapshots
+    }
+
+    private func assertRestored(_ store: ServerStore, _ codes: RestoreFixture) throws {
+        XCTAssertEqual(store.servers, [a])
+        XCTAssertEqual(store.recent, [b.address])
+        XCTAssertTrue(codes.values == [a.accessAccount: original])
+        XCTAssertNil(codes.journal)
+    }
+
+    func testEveryWriteBoundaryAndRepeatedRecovery() throws {
+        for point in try restoredSnapshots() {
+            let (store, codes, restore) = try point.reopen(file)
+            let recovery = try capture(store, codes) { XCTAssertEqual(restore.recover(), .undone) }
+            try assertRestored(store, codes)
+            XCTAssertFalse(recovery.isEmpty)
+            for interrupted in recovery {
+                let (next, vault, retry) = try interrupted.reopen(file)
+                XCTAssertEqual(retry.recover(), .undone)
+                try assertRestored(next, vault)
+                XCTAssertEqual(retry.recover(), .clean)
+            }
+        }
+    }
+
+    func testOldVersionChangesAndCodeOnlyComparison() throws {
+        let last = try XCTUnwrap(restoredSnapshots().last)
+        let (store, codes, restore) = try last.reopen(file)
+        let added = try XCTUnwrap(store.server(address: b.address))
+        var marked = AccessCode("restored", rejected: true)
+        marked.pending = UUID()
+        codes.values[a.accessAccount] = marked
+        codes.values[added.accessAccount] = marked
+        let snapshots = try capture(store, codes) { XCTAssertEqual(restore.recover(), .undone) }
+        try assertRestored(store, codes)
+        XCTAssertEqual(snapshots.count, 4)
+        for point in [last, try XCTUnwrap(snapshots.first)] {
+            let (next, vault, retry) = try point.reopen(file)
+            let edited = AccessCode("edited")
+            vault.values[added.accessAccount] = edited
+            vault.values[a.accessAccount] = edited
+            XCTAssertEqual(retry.recover(), .undone)
+            XCTAssertEqual(next.server(id: added.id), added)
+            XCTAssertTrue(try vault.get(added) == edited && vault.get(a) == edited)
+        }
+    }
+
+    func testServerChangesPreserveThePairAndEmptyBackupAddsOnlyServer() throws {
+        let last = try XCTUnwrap(restoredSnapshots().last)
+        let (store, codes, restore) = try last.reopen(file)
+        var changed = try XCTUnwrap(store.server(address: b.address))
+        changed.name = "Edited"
+        try store.save(changed)
+        XCTAssertEqual(restore.recover(), .undone)
+        XCTAssertEqual(store.server(id: changed.id), changed)
+        XCTAssertTrue(try codes.get(changed)?.code == "restored")
+        let extra = Server(name: "C", address: "https://new.example/")
+        let empty = try backup([extra], code: nil)
+        let plan = try restore.preview(empty)
+        XCTAssertEqual(plan.additions, 1)
+        try restore.apply(plan)
+        let added = try XCTUnwrap(store.server(address: extra.address))
+        XCTAssertNil(try codes.get(added))
+        XCTAssertEqual(try restore.preview(empty).additions, 0)
+    }
+
+    func testRecoveryWriteFailureKeepsJournalAndProtectsOnlyAffectedServers() throws {
+        let last = try XCTUnwrap(restoredSnapshots().last)
+        let (store, codes, restore) = try last.reopen(file)
+        codes.failAt = 2
+        XCTAssertEqual(restore.recover(), .blocked)
+        XCTAssertNotNil(codes.journal)
+        XCTAssertThrowsError(try store.remove(id: a.id))
+        let other = Server(name: "C", address: "https://new.example/")
+        try store.save(other)
+        XCTAssertEqual(restore.recover(), .undone)
+        XCTAssertEqual(store.servers, [a, other])
+        XCTAssertTrue(codes.values == [a.accessAccount: original])
+        XCTAssertNil(codes.journal)
+    }
+
+    func testLateResponseCannotOverwriteRestoredCode() throws {
+        let (_, codes, restore) = try setup()
+        let ledger = restore.access
+        let attempt = try XCTUnwrap(ledger.begin(sessionID: 1, document: "a", server: a,
+                                                 kind: .single, manual: "late", codes: codes))
+        ledger.storageFailed(a)
+        try restore.apply(restore.preview(backup([a])), replaceDifferent: true)
+        XCTAssertFalse(ledger.isPaused(a))
+        XCTAssertEqual(ledger.complete(attempt, .verified, live: a, codes: codes), .none)
+        XCTAssertTrue(try codes.get(a)?.code == "restored")
+    }
+
+    func testLockedRecoveryBlocksWritesButNotManualAccess() throws {
+        let snapshot = try XCTUnwrap(restoredSnapshots().last)
+        let (store, codes, restore) = try snapshot.reopen(file)
+        codes.locked = true
+        XCTAssertEqual(restore.recover(), .blocked)
+        codes.locked = false
+        XCTAssertThrowsError(try restore.backup())
+        XCTAssertThrowsError(try restore.preview(backup([a])))
+        XCTAssertThrowsError(try store.setPinned(true, id: a.id))
+        let attempt = try XCTUnwrap(restore.access.begin(sessionID: 1, document: "a", server: a, kind: .single,
+                                                         manual: "manual", codes: codes))
+        _ = restore.access.complete(attempt, .verified, live: a, codes: codes)
+        XCTAssertEqual(codes.writes, 0)
+        XCTAssertNotNil(codes.journal)
+        XCTAssertEqual(restore.recover(), .undone)
+        try assertRestored(store, codes)
+    }
+}

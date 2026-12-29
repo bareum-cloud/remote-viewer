@@ -4,6 +4,7 @@ import WebKit
 extension ViewerController {
     func configureAccess(_ editor: ServerEditor) throws {
         if let old = editor.original {
+            try store.restoreState.check(old.id)
             editor.access.load(try codes.get(old), origin: old.address)
         } else if let current, current.origin.absoluteString == editor.addressField.stringValue,
                   let value = current.accessFlow.acceptedCode {
@@ -31,6 +32,8 @@ extension ViewerController {
     // 두 저장소 중 하나가 실패하면 앞서 변경한 키를 되돌린다.
     func applyEdit(old: Server?, next: Server?, change: AccessChange) throws {
         guard !cleaningAccess else { throw ServerStore.Problem.cannotSave }
+        if let old { try store.restoreState.check(old.id) }
+        if let next { try store.restoreState.check(next.id) }
         let logout = change.requiresLogout(old: old, next: next)
         var undo: [(Server, AccessCode?)] = []
         func update(_ server: Server, _ value: AccessCode?) throws {

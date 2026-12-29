@@ -41,7 +41,15 @@ final class AccessCodeTests: XCTestCase {
         XCTAssertEqual(result, errSecSuccess)
         let chain = try XCTUnwrap(created)
         defer { XCTAssertEqual(SecKeychainDelete(chain), errSecSuccess) }
-        try exercise(KeychainAccessCodes(keychain: chain, service: "viewer-test-" + UUID().uuidString))
+        let store = KeychainAccessCodes(keychain: chain, service: "viewer-test-" + UUID().uuidString)
+        XCTAssertFalse(try store.hasJournal())
+        let data = Data(UUID().uuidString.utf8)
+        try store.putJournal(data)
+        XCTAssertTrue(try store.hasJournal())
+        try exercise(store)
+        XCTAssertTrue(try store.readJournal() == data)
+        try store.putJournal(nil)
+        XCTAssertNil(try store.readJournal())
     }
 
     // Bareum — 같은 링크와 저장 값은 하나의 미결만 가질 수 있다.

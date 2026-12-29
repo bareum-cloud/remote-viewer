@@ -73,6 +73,7 @@ struct AccessAttempt {
 
 // 저장소 변경과 최신 요청 번호는 메인 스레드에서만 바꾼다.
 final class AccessLedger {
+    var restoreState: RestoreState?
     private let limit: AccessLimit
     private var active = Set<UUID>()
     var log: (String) -> Void = Log.write
@@ -96,7 +97,9 @@ final class AccessLedger {
         latest[server.accessAccount] = nil
     }
 
-    func isPaused(_ server: Server) -> Bool { paused.contains(server.accessAccount) }
+    func isPaused(_ server: Server) -> Bool {
+        paused.contains(server.accessAccount) || restoreState?.blocks(server.id) == true
+    }
 
     func storageFailed(_ server: Server, pause: Bool = true, error: Error? = nil) {
         if let failure = error as? KeychainFailure { log("access storage error \(failure.status)") }
@@ -182,7 +185,7 @@ final class AccessLedger {
     }
 
     func valid(_ attempt: AccessAttempt, live: Server?, codes: AccessCodeStore) throws -> Bool {
-        guard let server = attempt.server, server.id == live?.id, server.address == live?.address,
+        guard let server = attempt.server, !isPaused(server), server.id == live?.id, server.address == live?.address,
               generations[server.accessAccount, default: 0] == attempt.generation,
               latest[server.accessAccount] == attempt.id else { return false }
         return try codes.get(server) == attempt.record
@@ -247,8 +250,8 @@ final class AccessLedger {
 
 extension ViewerController {
     func writeAccess(_ value: AccessCode?, for server: Server) throws {
-        try codes.put(value, for: server)
-        access.changed(server)
+        try store.restoreState.check(server.id)
+        try access.writeAccess(value, for: server, codes: codes)
     }
 
     func loginServer(_ session: RemoteSession) -> Server? {

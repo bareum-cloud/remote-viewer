@@ -51,6 +51,7 @@ final class ViewerController: NSObject, NSWindowDelegate, NSMenuItemValidation {
          requestLocalNetwork: @escaping () -> Void = LocalNetworkPrivacy.request) {
         self.codes = codes // Bareum
         self.store = store
+        access.recoverBeforeOpening(store: store, codes: codes) // Bareum
         self.capture = capture
         self.dataStore = dataStore
         self.clipboard = clipboard

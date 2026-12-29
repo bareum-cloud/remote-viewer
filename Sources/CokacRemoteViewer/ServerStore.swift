@@ -79,6 +79,7 @@ final class ServerStore {
 
     static let recentLimit = 8
 
+    let restoreState = RestoreState() // Bareum
     let file: URL
     var onChange: (() -> Void)?
     /// 깨진 파일을 옆으로 옮겼으면 그 이름. 화면이 한 번 알린다.
@@ -106,6 +107,7 @@ final class ServerStore {
 
     /// 새 서버면 더하고, 같은 id 가 있으면 고친다.
     func save(_ server: Server) throws {
+        try restoreState.check(server.id) // Bareum
         if let other = contents.servers.first(where: { $0.address == server.address && $0.id != server.id }) {
             throw Problem.duplicate(other.name)
         }
@@ -120,6 +122,7 @@ final class ServerStore {
 
     /// 지운 서버가 「최근 접속」으로 되살아나지 않게 그 주소도 함께 뺀다.
     func remove(id: UUID) throws {
+        try restoreState.check(id) // Bareum
         try change { contents in
             let address = contents.servers.first { $0.id == id }?.address
             contents.servers.removeAll { $0.id == id }
@@ -128,9 +131,19 @@ final class ServerStore {
     }
 
     func setPinned(_ pinned: Bool, id: UUID) throws {
+        try restoreState.check(id) // Bareum
         try change { contents in
             guard let index = contents.servers.firstIndex(where: { $0.id == id }) else { return }
             contents.servers[index].pinned = pinned
+        }
+    }
+
+    // Bareum — 복원은 목록만 한 번에 바꾸며 최근 접속은 그대로 둔다.
+    func restoreServers(adding: [Server] = [], removing: Set<UUID> = []) throws {
+        guard !adding.isEmpty || !removing.isEmpty else { return }
+        try change { contents in
+            contents.servers.removeAll { removing.contains($0.id) }
+            contents.servers.append(contentsOf: adding)
         }
     }
 

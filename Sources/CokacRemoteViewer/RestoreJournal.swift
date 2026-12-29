@@ -1,0 +1,87 @@
+import Foundation
+
+struct RestoreJournal: Codable {
+    struct Change: Codable {
+        let server: Server
+        let added: Bool
+        let before: AccessCode?
+        let code: String?
+        var conflict: Bool { !added && before != nil && before?.confirmedRejection != true }
+    }
+
+    struct Decision: Codable {
+        enum Action: String, Codable { case keep, replace, remove }
+        let action: Action
+        let from: String?
+        let to: String?
+
+        // 이전 앱의 접속으로 거절이나 미결 표시만 달라질 수 있다.
+        func matches(_ code: String?) -> Bool { code == from || code == to }
+    }
+
+    let changes: [Change]
+    var decisions: [Decision]?
+}
+
+extension AccessRestore {
+    @discardableResult
+    func recover() -> RestoreState.Status {
+        let state = store.restoreState
+        do {
+            guard try codes.hasJournal() else {
+                state.status = .clean
+                state.affected = nil
+                return .clean
+            }
+            guard let data = try codes.readJournal() else { throw Problem.unfinished }
+            var journal = try JSONDecoder().decode(RestoreJournal.self, from: data)
+            state.affected = Set(journal.changes.map { $0.server.id })
+            if journal.decisions == nil {
+                journal.decisions = try journal.changes.map(decide)
+                try codes.putJournal(JSONEncoder().encode(journal))
+            }
+            guard let decisions = journal.decisions, decisions.count == journal.changes.count else {
+                throw Problem.unfinished
+            }
+            let pairs = zip(journal.changes, decisions)
+            for (change, decision) in pairs where decision.action == .replace {
+                let server = change.server
+                guard store.server(id: server.id)?.address == server.address,
+                      decision.matches(try codes.get(server)?.code) else { continue }
+                try write(change.before, for: server)
+            }
+            // 목록을 먼저 지운 뒤 꺼져도 기록의 서버 번호로 나머지 코드를 찾는다.
+            let removals = try pairs.compactMap { change, decision -> Server? in
+                guard decision.action == .remove else { return nil }
+                let current = store.server(id: change.server.id)
+                guard current == nil || current == change.server,
+                      decision.matches(try codes.get(change.server)?.code) else { return nil }
+                return change.server
+            }
+            try store.restoreServers(removing: Set(removals.compactMap { store.server(id: $0.id)?.id }))
+            for server in removals where try codes.get(server) != nil {
+                try write(nil, for: server)
+            }
+            try codes.putJournal(nil)
+            state.affected = nil
+            state.status = .undone
+        } catch {
+            state.status = .blocked
+            access.log("restore blocked \((error as NSError).code)")
+        }
+        return state.status
+    }
+
+    private func decide(_ change: RestoreJournal.Change) throws -> RestoreJournal.Decision {
+        let server = change.server
+        let current = store.server(id: server.id)
+        let code = try codes.get(server)?.code
+        if change.added, current == server, code == nil || code == change.code {
+            return .init(action: .remove, from: code, to: nil)
+        }
+        if !change.added, current?.address == server.address, code == change.code {
+            return .init(action: .replace, from: code, to: change.before?.code)
+        }
+        return .init(action: .keep, from: code, to: code)
+    }
+}
