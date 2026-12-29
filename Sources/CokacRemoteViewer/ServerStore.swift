@@ -227,21 +227,6 @@ final class ServerStore {
 
     /// 처음부터 0600 인 새 파일에 다 쓴 뒤 이름을 바꾼다. 중간에 꺼져도 옛 파일이 온전하다.
     private func write(_ contents: Contents, to destination: URL? = nil) throws { // Bareum
-        let folder = file.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let temporary = folder.appendingPathComponent(".servers-\(UUID().uuidString).tmp")
-        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        do {
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            try handle.write(contentsOf: encoded(contents))
-            try handle.synchronize()
-            try handle.close()
-            guard rename(temporary.path, (destination ?? file).path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) } // Bareum
-        } catch {
-            unlink(temporary.path)
-            throw error
-        }
+        try PrivateFile.write(encoded(contents), to: destination ?? file) // Bareum
     }
 }
