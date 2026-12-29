@@ -110,6 +110,7 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
                                            forMainFrameOnly: true, in: .defaultClient)) // Bareum
         content.add(bridge, contentWorld: .defaultClient, name: PageBridge.externalLinkHandler) // Bareum
         AccessLogin.install(content, bridge: bridge, origin: origin) // Bareum
+        HostCard.install(content, serverName: target.name) // Bareum
         content.add(bridge, name: PageBridge.stateHandler)
         content.add(bridge, name: PageBridge.clipboardHandler)
         content.add(bridge, name: PageBridge.statsHandler)
@@ -322,8 +323,8 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
             loginShowing = body["login"] as? Bool == true
             if body["connected"] as? Bool == true { code = nil } // 쿠키로 들어가 코드가 필요 없었다.
             owner?.sessionChanged(self)
+            refreshLoginHelp()
             if loginShowing {
-                refreshLoginHelp()
                 if !wasLogin { focusLoginField() }
                 if loginState?["password"] as? Bool == true { code = nil }
                 prepareLogin() // Bareum
@@ -349,8 +350,11 @@ final class RemoteSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func refreshLoginHelp() {
-        guard isCurrent, loginShowing, let serverName = owner?.currentName else { return }
-        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": Strings.loginHelp(serverName: serverName)],
+        guard isCurrent, let serverName = owner?.currentName else { return }
+        if connectionShowing { HostCard.rename(webView, serverName) } // Bareum
+        guard loginShowing else { return }
+        let copy = Strings.loginHelp(serverName: HostCard.short(serverName)) // Bareum
+        webView.callAsyncJavaScript(LoginHelp.script, arguments: ["copy": copy],
                                     in: nil, in: .defaultClient, completionHandler: nil)
     }
 
