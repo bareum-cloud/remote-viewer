@@ -83,6 +83,7 @@ final class ServerStore {
 
     let restoreState = RestoreState() // Bareum
     let file: URL
+    private var slots: AccessSlots { AccessSlots(file: file.appendingPathExtension("slots")) } // Bareum
     var onChange: (() -> Void)?
     /// 깨진 파일을 옆으로 옮겼으면 그 이름. 화면이 한 번 알린다.
     private(set) var setAside: String?
@@ -118,6 +119,9 @@ final class ServerStore {
         if let other = contents.servers.first(where: { $0.address == server.address && $0.id != server.id }) {
             throw Problem.duplicate(other.name)
         }
+        // 위치는 복원만 바꾼다. 지운 서버의 사본을 다시 등록해도 지난 위치를 되살리지 않는다.
+        var server = server
+        server.accessSlot = self.server(id: server.id)?.accessSlot
         try change { contents in
             if let index = contents.servers.firstIndex(where: { $0.id == server.id }) {
                 contents.servers[index] = server
@@ -130,10 +134,16 @@ final class ServerStore {
     /// 지운 서버가 「최근 접속」으로 되살아나지 않게 그 주소도 함께 뺀다.
     func remove(id: UUID) throws {
         try restoreState.check(id) // Bareum
+        let hasSlot = server(id: id)?.accessSlot != nil // Bareum
         try change { contents in
             let address = contents.servers.first { $0.id == id }?.address
             contents.servers.removeAll { $0.id == id }
             contents.recent.removeAll { $0 == address }
+        }
+        if hasSlot {
+            // 목록 삭제는 끝났으므로 키 삭제도 계속한다. 남은 위치는 다음에 목록을 읽을 때 정리한다.
+            do { try slots.write(contents.servers) }
+            catch { Log.write("access slot cleanup pending: \((error as NSError).code)") }
         }
     }
 
@@ -145,18 +155,24 @@ final class ServerStore {
         }
     }
 
-    // Bareum — 복원은 목록만 한 번에 바꾸며 최근 접속은 그대로 둔다.
+    // Bareum — 목록과 위치는 따로 쓴다. 두 쓰기 사이에 중단돼도 복원 기록으로 되돌린다.
     func restoreServers(adding: [Server] = [], removing: Set<UUID> = [], replacing: [Server] = []) throws {
-        guard !adding.isEmpty || !removing.isEmpty || !replacing.isEmpty else { return }
-        try change { contents in
-            for server in replacing {
-                if let index = contents.servers.firstIndex(where: { $0.id == server.id }) {
-                    contents.servers[index] = server
-                }
+        if !adding.isEmpty || !removing.isEmpty {
+            try change { contents in
+                contents.servers.removeAll { removing.contains($0.id) }
+                contents.servers.append(contentsOf: adding)
             }
-            contents.servers.removeAll { removing.contains($0.id) }
-            contents.servers.append(contentsOf: adding)
         }
+        guard !replacing.isEmpty else { return }
+        guard !locked, listAvailable else { throw Problem.cannotSave }
+        var next = contents.servers
+        for server in replacing {
+            guard let index = next.firstIndex(where: { $0.id == server.id }) else { throw AccessRestore.Problem.stale }
+            next[index].accessSlot = server.accessSlot
+        }
+        try slots.write(next)
+        contents.servers = next
+        onChange?()
     }
 
     func addRecent(_ address: String) throws {
@@ -209,7 +225,14 @@ final class ServerStore {
         }
         switch result {
         case let .value(pair):
-            (contents, data) = pair
+            var next = pair.0
+            do { try slots.load(into: &next.servers) } // Bareum
+            catch {
+                locked = true
+                Log.write("access slots not loaded: \((error as NSError).code)")
+                return
+            }
+            (contents, data) = (next, pair.1)
         case .missing:
             checkMissingList() // Bareum
             return
@@ -295,7 +318,9 @@ final class ServerStore {
     private func encoded(_ contents: Contents) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(contents)
+        var list = contents
+        list.servers = AccessSlots.listRows(contents.servers) // Bareum
+        return try encoder.encode(list)
     }
 
     /// 처음부터 0600 인 새 파일에 다 쓴 뒤 이름을 바꾼다. 중간에 꺼져도 옛 파일이 온전하다.

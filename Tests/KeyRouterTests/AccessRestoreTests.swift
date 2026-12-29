@@ -122,11 +122,13 @@ final class AccessRestoreTests: XCTestCase {
 
     private struct Snapshot {
         let list: Data
+        let slots: Data?
         let journal: Data
         let values: [String: AccessCode]
 
         func reopen(_ url: URL) throws -> (ServerStore, RestoreFixture, AccessRestore) {
             try PrivateFile.write(list, to: url)
+            if let slots { try PrivateFile.write(slots, to: url.appendingPathExtension("slots")) }
             let store = ServerStore(file: url), codes = RestoreFixture()
             codes.journal = journal
             codes.values = values
@@ -139,7 +141,9 @@ final class AccessRestoreTests: XCTestCase {
         let save = {
             guard let journal = codes.journal else { return }
             do {
-                snapshots.append(Snapshot(list: try Data(contentsOf: store.file), journal: journal, values: codes.values))
+                snapshots.append(Snapshot(list: try Data(contentsOf: store.file),
+                                          slots: try savedData(at: store.file.appendingPathExtension("slots")),
+                                          journal: journal, values: codes.values))
             } catch { XCTFail("목록을 읽지 못했습니다") }
         }
         codes.changed = save
@@ -327,12 +331,75 @@ final class AccessRestoreTests: XCTestCase {
         XCTAssertTrue(try restore.preview(backup([a,b], code: nil)).unreadable.isEmpty)
     }
 
+    func testReplacementSurvivesVersion130ListRewrite() throws {
+        // 1.3.0이 아는 필드만 읽고 최근 접속을 바꿔 다시 쓴다.
+        struct OldList: Codable {
+            struct Row: Codable {
+                let id: UUID
+                let name, address: String
+                let kind: Server.Kind
+                let languageKey: LanguageKey
+                let pinned: Bool
+            }
+            let formatVersion: Int
+            let servers: [Row]
+            var recent: [String]
+        }
+        let (store, codes, restore) = try setup()
+        codes.unreadable.insert(a.accessAccount)
+        try restore.apply(restore.preview(backup([a])), replaceUnreadable: [a.id])
+        let replaced = try XCTUnwrap(store.server(id: a.id))
+        XCTAssertNotEqual(replaced.accessAccount, a.accessAccount)
+        let data = try Data(contentsOf: store.file)
+        XCTAssertNil(data.range(of: Data("accessSlot".utf8)))
+        var old = try JSONDecoder().decode(OldList.self, from: data)
+        old.recent = []
+        try PrivateFile.write(JSONEncoder().encode(old), to: store.file)
+
+        let reopened = ServerStore(file: store.file)
+        let current = try XCTUnwrap(reopened.server(id: a.id))
+        XCTAssertEqual(current.accessAccount, replaced.accessAccount)
+        XCTAssertTrue(try codes.get(current) == AccessCode("restored"))
+        XCTAssertTrue(reopened.recent.isEmpty)
+        try reopened.remove(id: a.id)
+        let slots = store.file.appendingPathExtension("slots")
+        XCTAssertNil(try Data(contentsOf: slots).range(of: Data(a.id.uuidString.utf8)))
+        try reopened.save(current)
+        XCTAssertEqual(reopened.server(id: a.id), a)
+        XCTAssertEqual(ServerStore(file: store.file).server(id: a.id), a)
+    }
+
+    func testInlineSlotsMigrateBeforeListRewriteAndDamagedSlotsBlockFallback() throws {
+        let (store, codes, _) = try setup()
+        var moved = a
+        moved.accessSlot = UUID()
+        var list = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: store.file)) as? [String: Any])
+        list["servers"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode([moved]))
+        try PrivateFile.write(JSONSerialization.data(withJSONObject: list), to: store.file)
+        let slots = store.file.appendingPathExtension("slots")
+        let loaded = ServerStore(file: store.file)
+        XCTAssertEqual(loaded.servers, [moved])
+        XCTAssertNil(try Data(contentsOf: store.file).range(of: Data("accessSlot".utf8)))
+        XCTAssertEqual(ServerStore(file: store.file).servers, [moved])
+        let data = try Data(contentsOf: slots)
+        XCTAssertNil(data.range(of: Data(a.address.utf8)))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: slots.path)[.posixPermissions] as? Int, 0o600)
+        try PrivateFile.write(Data("{".utf8), to: slots)
+        let broken = ServerStore(file: store.file)
+        XCTAssertNil(broken.server(id: a.id))
+        XCTAssertThrowsError(try broken.save(a))
+        XCTAssertThrowsError(try AccessRestore(store: broken, codes: codes, access: AccessLedger()).backup())
+        try PrivateFile.write(data, to: slots)
+        try broken.requireLoadedList()
+        XCTAssertEqual(broken.servers, [moved])
+    }
+
     func testUnreadableReplacementRollsBackAtEveryWrite() throws {
         let (store, codes, restore) = try setup()
         codes.unreadable.insert(a.accessAccount)
         let plan = try restore.preview(backup([a,b]))
         let points = try capture(store, codes) { try restore.apply(plan, replaceUnreadable: [a.id]) }
-        XCTAssertEqual(points.count, 4)
+        XCTAssertEqual(points.count, 5)
         for point in points {
             let (list, vault, undo) = try point.reopen(file)
             vault.unreadable.insert(a.accessAccount)
