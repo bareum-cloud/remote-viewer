@@ -6,7 +6,7 @@ Bareum Remote Viewer가 원본 [kstost/cokactail-viewer](https://github.com/ksto
 날짜는 한국 시각입니다. 1.0.10까지는 원본의 버전이며, 원본의 변경 내용은
 [원본 배포 기록](https://github.com/kstost/cokactail-viewer/releases)에 있습니다.
 
-## 1.4.0 (build 22) – 2026-12-29
+## 1.4.0 (build 22) – 2027-01-02
 
 ### 새 기능
 

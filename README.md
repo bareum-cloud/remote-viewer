@@ -32,14 +32,18 @@ Apple silicon and macOS 13 or later.
 > Actions builds the file from the public code of its tag in this repository, unchanged. If you are not comfortable with this,
 > [build it yourself](INSTALL.md).
 
-1. Check that the file matches `SHA256SUMS.txt` in the release: `shasum -a 256 ~/Downloads/Bareum-Remote-Viewer-<version>-macos-arm64.dmg`
+1. Check that the file matches `SHA256SUMS.txt` in the release. For version 1.4.0:
+
+   ```sh
+   shasum -a 256 ~/Downloads/Bareum-Remote-Viewer-1.4.0-macos-arm64.dmg
+   ```
 2. Open the DMG and drag **Bareum Remote Viewer** to **Applications**.
-3. Open the app once. When the warning appears, press **Done**, not **Move to Trash**.
+3. Open the app once. When the warning appears, press **Done**, not **Move to Trash**. Button labels may vary by macOS version.
 4. Open **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. The button is there for about an hour after you
-   tried to open the app.
+   tried to open the app. Enter your Mac login password if prompted.
 5. When the warning appears again, press **Open**. After that the app opens normally.
 
-Apple explains this in [Safely open apps on your Mac](https://support.apple.com/102445). Do not turn Gatekeeper off altogether.
+Apple explains this in [Open a Mac app from an unknown developer](https://support.apple.com/guide/mac-help/mh40616/mac). Do not turn Gatekeeper off altogether.
 
 **Update.** First make a backup with **Connect → Back Up Servers and Access Codes…** in the menu bar. Quit the app and replace it with the one
 in the new DMG. Because of the ad hoc signature, macOS sees each new version as a different app: override the warning again and allow

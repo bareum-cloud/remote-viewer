@@ -6,7 +6,7 @@ Changes made in Bareum Remote Viewer to the original, [kstost/cokactail-viewer](
 Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 [releases](https://github.com/kstost/cokactail-viewer/releases).
 
-## 1.4.0 (build 22) – 2026-12-29
+## 1.4.0 (build 22) – 2027-01-02
 
 - The Connect menu can back up servers and access codes to a password-protected file and restore them. Before restoring, it shows
   how many servers will be added, how many codes will be filled in and how many differ. If the app quits during a restore, the
