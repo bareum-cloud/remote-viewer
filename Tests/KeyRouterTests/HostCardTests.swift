@@ -95,8 +95,6 @@ final class HostCardTests: XCTestCase {
         };
         const out = [], root = document.getElementById('connection');
         root.getAnimations().forEach(a => a.finish()); // 화면 밖에서는 나타나는 효과가 멈춰 있다.
-        // 입력 안내의 가상 요소를 읽기 전에 레이아웃을 갱신한다.
-        root.getBoundingClientRect();
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         while (walk.nextNode()) {
           const e = walk.currentNode.parentElement, s = getComputedStyle(e), text = walk.currentNode.data.trim();
@@ -105,7 +103,6 @@ final class HostCardTests: XCTestCase {
         for (const e of root.querySelectorAll('input,button,img')) {
           if (!shown(e)) continue;
           if (e.tagName === 'IMG') out.push('<img>');
-          if (e.matches(':placeholder-shown') && !clear(getComputedStyle(e,'::placeholder').color)) out.push(e.placeholder);
           const after = getComputedStyle(e,'::after').content;
           if (!['none','normal',''].includes(after)) out.push(JSON.parse(after));
         }
@@ -113,29 +110,59 @@ final class HostCardTests: XCTestCase {
         """#) as? [String] ?? []
     }
 
+    private func snapshot(_ configuration: WKSnapshotConfiguration? = nil) throws -> Data {
+        var result: Result<NSImage, Error>?
+        page.takeSnapshot(with: configuration) { image, error in
+            result = Result { try XCTUnwrap(image, error?.localizedDescription ?? "") }
+        }
+        until { result != nil }
+        let image = try XCTUnwrap(result).get()
+        let bitmap = try XCTUnwrap(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        return try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+    }
+
+    private func visiblePlaceholders() throws -> [String] {
+        let inputs = try XCTUnwrap(js(#"""
+        return [...document.querySelectorAll('#connection input[placeholder]')].flatMap(input => {
+          if (!input.matches(':placeholder-shown') || !input.placeholder) return [];
+          for (let e = input; e; e = e.parentElement) {
+            const s = getComputedStyle(e);
+            if (s.display === 'none' || s.visibility !== 'visible' || s.opacity === '0') return [];
+          }
+          const {x, y, width, height} = input.getBoundingClientRect();
+          return width && height ? [{text: input.placeholder, rect: [x, y, width, height]}] : [];
+        });
+        """#) as? [[String: Any]])
+        return try inputs.compactMap { input in
+            let rect = try XCTUnwrap(input["rect"] as? [Double])
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = CGRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
+            let before = try snapshot(configuration)
+            // WebKit의 입력 안내 색 조회는 입력칸 자체의 색을 돌려줄 수 있다.
+            _ = js("""
+            const style = document.createElement('style');
+            style.id = 'test-hide-placeholder';
+            style.textContent = '#connection input::placeholder { opacity: 0 !important; color: transparent !important }';
+            document.head.append(style);
+            """)
+            defer { _ = js("document.getElementById('test-hide-placeholder').remove()") }
+            guard before != (try snapshot(configuration)) else { return nil }
+            return try XCTUnwrap(input["text"] as? String)
+        }
+    }
+
     private func title(_ name: String) -> String { Strings.loginHelp(serverName: name)["title"]! }
     private let hostWords = ["TailRemote", "Bareum Remote", "Enter access token to connect", "Access token", "Access code", "Connect",
                              "액세스 토큰", "<img>"]
 
-    private func assertOurCard(_ name: String, button: Bool, _ note: String = "", line: UInt = #line) {
-        let words = seen
+    private func assertOurCard(_ name: String, button: Bool, _ note: String = "", line: UInt = #line) throws {
+        let words = try seen + visiblePlaceholders()
         XCTAssertEqual(words.filter { $0 == name }.count, 1, "\(note) \(words)", line: line)
         XCTAssertEqual(words.filter { $0 == title(name) }.count, 1, "\(note) \(words)", line: line)
         XCTAssertEqual(words.filter { $0 == Strings.connect }.count, button ? 1 : 0, "\(note) \(words)", line: line)
         XCTAssertFalse(words.contains(js("return connectionTitle.textContent") as? String ?? ""), "\(note) \(words)", line: line)
         for word in hostWords where word != Strings.connect {
-            if words.contains(word) {
-                let placeholder = js("""
-                const input = document.querySelector('#authToken');
-                return input ? JSON.stringify({
-                  shown: input.matches(':placeholder-shown'),
-                  color: getComputedStyle(input, '::placeholder').color,
-                  prefixedColor: getComputedStyle(input, '::-webkit-input-placeholder').color,
-                  inputColor: getComputedStyle(input).color
-                }) : '';
-                """) as? String ?? ""
-                XCTFail("\(note) \(words) \(placeholder)", line: line)
-            }
+            XCTAssertFalse(words.contains(word), "\(note) \(words)", line: line)
         }
     }
 
@@ -145,12 +172,12 @@ final class HostCardTests: XCTestCase {
             try open(html: sample(css: css))
             defer { close() }
             until { self.check("return !!document.getElementById('bareum-login-help')") }
-            assertOurCard(label, button: true)
+            try assertOurCard(label, button: true)
             XCTAssertTrue(check("return early"), "페이지를 읽는 동안 머리를 바꿔야 원래 이름이 비치지 않는다")
             XCTAssertTrue(check("return document.querySelector('#bareum-server-name b') === null"))
             // 호스트가 언어를 바꾸며 글을 다시 써도 그대로다.
             _ = js("connectionTitle.textContent = 'Access code'; authSubmit.textContent = 'Connect'; authToken.placeholder = 'Access token'")
-            assertOurCard(label, button: true)
+            try assertOurCard(label, button: true)
             XCTAssertTrue(check("return authSubmit.textContent === 'Connect' && document.querySelector('.connectionBrand span').textContent === 'TailRemote'"))
 
             // 로그인 양식이 닫히면 호스트의 연결 안내가 보이고 머리는 서버 이름이다.
@@ -181,7 +208,7 @@ final class HostCardTests: XCTestCase {
 
         try open(html: sample(field: #"<input id="authToken" type="password" autocomplete="off" placeholder="Password">"#))
         until { self.seen.contains(self.label) }
-        words = seen
+        words = try seen + visiblePlaceholders()
         XCTAssertTrue(words.contains("Enter access token to connect") && words.contains("Password") && words.contains("Connect"))
         XCTAssertFalse(words.contains(title(label)))
         close()
@@ -206,11 +233,11 @@ final class HostCardTests: XCTestCase {
             let web = URL(fileURLWithPath: root).appendingPathComponent(sample + "/web")
             try open(web: web)
             until { self.check("return !!document.getElementById('bareum-login-help')") }
-            assertOurCard(label, button: !six, sample)
+            try assertOurCard(label, button: !six, sample)
             for language in ["en", "ko"] {
                 _ = js("for (const [k,v] of [['language','\(language)'],['languages',['\(language)']]]) Object.defineProperty(navigator, k, {value:v, configurable:true}); window.dispatchEvent(new Event('languagechange'))")
                 until { self.check("return document.documentElement.lang.startsWith('\(language)')") }
-                assertOurCard(label, button: !six, sample + language)
+                try assertOurCard(label, button: !six, sample + language)
             }
             try shoot("card-\(sample)")
             host.offerDelay = 3
@@ -242,11 +269,6 @@ final class HostCardTests: XCTestCase {
     private func shoot(_ file: String) throws {
         guard let path = ProcessInfo.processInfo.environment["SHOTS_DIR"] else { return }
         _ = seen // 나타나는 효과를 끝낸다.
-        var image: NSImage?
-        page.takeSnapshot(with: nil) { picture, _ in image = picture }
-        until { image != nil }
-        let bitmap = try XCTUnwrap(image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            .write(to: URL(fileURLWithPath: path).appendingPathComponent(file + ".png"))
+        try snapshot().write(to: URL(fileURLWithPath: path).appendingPathComponent(file + ".png"))
     }
 }
