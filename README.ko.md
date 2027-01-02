@@ -19,6 +19,23 @@
 [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)를 고친 것이고 라이선스도 같습니다(AGPL-3.0).
 자세한 내용은 [cokactail-viewer에서 고친 것](#cokactail-viewer에서-고친-것)에 있습니다.
 
+## 만든 이유
+
+저희는 원래 kstost 님의 cokactail-viewer를 쓰고 있었습니다. 원격 Mac에서 한글을 입력할 때도 Mac의 기본 한/영 전환 키인 Caps Lock을 그대로 쓰고 싶어서 이 뷰어를 고쳐 만들었습니다. Caps Lock을 짧게 누르면 원격 Mac의 한/영이 바뀌고, 길게 누르면 대문자가 고정됩니다.
+
+접속할 컴퓨터를 관리하는 서버 목록도 추가했습니다.
+
+- 앱을 열면 서버 목록이 먼저 보입니다. 서버를 추가, 수정, 삭제하고 자주 쓰는 서버는 고정할 수 있습니다.
+- 최근 접속한 서버와 각 서버가 켜져 있는지 보여 줍니다.
+- 앱을 끝내지 않고 연결을 끊어 목록으로 돌아올 수 있습니다.
+- 서버 목록과 접속 코드를 파일로 백업하고 다른 Mac에서 복원할 수 있습니다.
+
+보안도 강화했습니다.
+
+- 접속 코드를 주소와 나누어 이 Mac의 키체인에 저장합니다. 서버 목록 파일에는 코드가 남지 않습니다.
+- 백업 파일은 암호로 잠급니다.
+- 앱을 켜도 저절로 연결하지 않습니다. 다른 앱에서 연 연결은 원격 화면을 한 번 눌러야 입력이 시작됩니다.
+
 ## 내려받아 설치하기
 
 [Releases](https://github.com/bareum-cloud/remote-viewer/releases/latest)에서 `Bareum-Remote-Viewer-<버전>-macos-arm64.dmg`를 받습니다. Apple Silicon Mac과

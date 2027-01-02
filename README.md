@@ -21,6 +21,23 @@ same license (AGPL-3.0). See [Origin and changes](#origin-and-changes).
 
 The app follows your Mac’s language preferences and supports Korean and English.
 
+## Why we made it
+
+We used kstost's cokactail-viewer. We modified it because we wanted to keep using Caps Lock, the Mac's default key for switching between Korean and English, when typing Korean on a remote Mac. A short press switches the input language on the remote Mac, and a long press locks capital letters.
+
+We also added a server list for managing the computers you connect to.
+
+- The app opens to the server list. You can add, edit, delete and pin servers.
+- It shows recently used servers and whether each server is online.
+- You can disconnect and return to the list without quitting the app.
+- You can back up the server list and access codes to a file and restore them on another Mac.
+
+We also strengthened security.
+
+- Access codes are kept apart from addresses, in this Mac's keychain. The server list file contains no codes.
+- Backup files are encrypted with a password.
+- The app does not connect by itself when it opens. When another app opens a connection, input starts only after you click the remote screen.
+
 ## Download and install
 
 Get `Bareum-Remote-Viewer-<version>-macos-arm64.dmg` from [Releases](https://github.com/bareum-cloud/remote-viewer/releases/latest). It is for a Mac with
