@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      package:
+        description: Also make the unsigned DMG for a release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -43,3 +49,13 @@ jobs:
           plist="build/Bareum Remote Viewer.app/Contents/Info.plist"
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
           test "$(plutil -extract CFBundleVersion raw "$plist")" = "$BUILD_NUMBER"
+      - name: Package the verified app
+        if: inputs.package
+        run: ./scripts/unsigned-dmg.sh "build/Bareum Remote Viewer.app" Bareum-Remote-Viewer dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.package
+        with:
+          name: macos-arm64-dmg-${{ github.sha }}
+          path: dist/*.dmg
+          retention-days: 7
+          if-no-files-found: error

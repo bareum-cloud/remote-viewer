@@ -5,7 +5,8 @@
 For people and for AI coding tools. Run the steps in order, on **the Mac you connect from**. The Mac you want to control needs
 [Bareum Remote](https://github.com/bareum-cloud/remote/blob/main/INSTALL.md).
 
-There is no ready-made app to download. Building takes about a minute.
+This guide builds the app from source. Building takes about a minute. To use the installer file instead, see the
+[README](README.md#download-and-install).
 
 ## Rules for AI tools
 
@@ -62,7 +63,8 @@ git clone https://github.com/bareum-cloud/remote-viewer.git "$HOME/bareum-build/
 cd "$HOME/bareum-build/remote-viewer"
 ```
 
-There are no release tags of ours yet. To build exactly what someone reviewed, use the full commit hash they give you:
+To build exactly what someone reviewed, use the full commit hash they give you.
+The source of a downloadable file is the tag of its release, such as `v1.4.0`:
 
 ```sh
 git checkout --detach <commit>
@@ -206,4 +208,4 @@ These stay behind. The person can delete them:
 | `Permission denied` for `/Applications` | Use `~/Applications`. Do not use `sudo` |
 | The permission is on, but the app still asks for it | Remove the app from the list with **−**, add it again and reopen the app |
 | No answer from the other Mac | Check that Bareum Remote is running there, that the port is in the address, and that both are on the same network or Tailscale network |
-| macOS says the app cannot be opened | It should not happen with an app built on this Mac. Stop and ask |
+| macOS says the app cannot be opened | It should not happen with an app built on this Mac. Stop and ask. For a downloaded app, the person opens it by following the [README](README.md#download-and-install) |

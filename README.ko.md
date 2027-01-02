@@ -19,9 +19,33 @@
 [kstost/cokactail-viewer](https://github.com/kstost/cokactail-viewer)를 고친 것이고 라이선스도 같습니다(AGPL-3.0).
 자세한 내용은 [cokactail-viewer에서 고친 것](#cokactail-viewer에서-고친-것)에 있습니다.
 
+## 내려받아 설치하기
+
+[Releases](https://github.com/bareum-cloud/remote-viewer/releases/latest)에서 `Bareum-Remote-Viewer-<버전>-macos-arm64.dmg`를 받습니다. Apple Silicon Mac과
+macOS 13 이상에서 씁니다.
+
+> [!IMPORTANT]
+> 저희는 아직 Apple 개발자로 등록하지 않았습니다. 앱은 임시 서명만 되어 있고 Apple의 공증을 받지 않았습니다. 그래서 처음 열 때
+> 확인되지 않은 개발자 경고가 나옵니다. 이 경고를 직접 해제하고 쓸 분만 쓰십시오. 파일은 이 저장소에 공개된 태그의 코드를 GitHub Actions에서
+> 그대로 빌드한 것입니다. 불안하면 [직접 빌드](INSTALL.ko.md)해서 쓰십시오.
+
+1. 받은 파일이 Release의 `SHA256SUMS.txt`와 같은지 확인합니다. `shasum -a 256 ~/Downloads/Bareum-Remote-Viewer-<버전>-macos-arm64.dmg`
+2. DMG를 열고 **Bareum Remote Viewer**를 **Applications**로 끌어다 놓습니다.
+3. 앱을 한 번 엽니다. 경고가 나오면 **완료**를 누릅니다. **휴지통으로 이동**을 누르지 마십시오.
+4. **시스템 설정 → 개인정보 보호 및 보안**을 열고 아래로 내려 **그래도 열기**를 누릅니다. 이 단추는 앱을 열어 본 뒤 약 1시간 동안 보입니다.
+5. 경고가 다시 나오면 **열기**를 누릅니다. 그 뒤에는 평소처럼 열립니다.
+
+Apple의 안내는 [Mac에서 안전하게 앱 열기](https://support.apple.com/ko-kr/102445)에 있습니다. Gatekeeper를 통째로 끄지 마십시오.
+
+**업데이트.** 먼저 메뉴 막대의 **연결 → 서버와 접속 코드 백업…**으로 백업하고 앱을 종료한 뒤 새 DMG의 앱으로 바꿉니다. 임시 서명이라 macOS가 새
+버전을 다른 앱으로 봅니다. 위 경고를 다시 해제하고 손쉬운 사용 권한도 다시 허용해야 합니다. 키체인에 저장한 접속 코드를 읽지 못해 다시 넣어야 할
+수도 있습니다.
+
+Windows용 Viewer는 없습니다. Windows에서는 웹 브라우저로 Bareum Remote에 접속합니다.
+
 ## 설치
 
-내려받을 수 있는 완성본은 없습니다. 소스에서 빌드해야 합니다.
+소스에서 직접 빌드하는 방법입니다.
 
 **AI 코딩 도구를 쓴다면** 접속하는 쪽 Mac에서 아래 문장을 붙여 넣으세요.
 

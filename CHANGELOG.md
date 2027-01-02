@@ -22,6 +22,7 @@ Dates are in Korean time. Versions up to 1.0.10 are the original's; see its
 - Entering a rejected or unconfirmed code again in the editor resumes automatic sign-in.
 - A very long server name no longer makes the connection screen wider than the window.
 - The message for a refused connection no longer names a specific product.
+- Releases have a ready-made app, built by GitHub Actions and signed ad hoc. Builds no longer contain the folder path of the person who built them.
 
 ## 1.3.0 (build 21) – 2026-12-29
 

@@ -1,0 +1,101 @@
+name: Release
+
+# 태그를 올리면 시험과 빌드를 마친 뒤 GitHub Release를 만든다.
+# release-check/ 로 시작하는 가지를 올리면 같은 빌드를 하고 게시는 하지 않는다.
+on:
+  push:
+    tags: ['v*']
+    branches: ['release-check/**']
+
+permissions: {}
+
+# 불러 쓰는 워크플로의 그룹과 이름이 겹치면 서로 취소하므로 다른 이름을 쓴다.
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag, version and notes
+        id: check
+        run: |
+          version=$(./scripts/release-check.sh)
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+  macos:
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/test.yml
+    with:
+      package: true
+
+  assemble:
+    needs: [check, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-arm64-dmg-${{ github.sha }}
+          path: in/macos
+      - name: Release files and checksums
+        run: |
+          mkdir -p out/files
+          mv "in/macos/Bareum-Remote-Viewer-${VERSION}-macos-arm64.dmg" out/files/
+          (cd out/files && sha256sum -- * > ../SHA256SUMS.txt)
+          mv out/SHA256SUMS.txt out/files/
+          cat out/files/SHA256SUMS.txt
+          cp "docs/releases/v${VERSION}.md" out/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [check, assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: out
+      - name: Checksums
+        working-directory: out/files
+        run: sha256sum --check --strict SHA256SUMS.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            out/files/*.dmg
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Bareum Remote Viewer ${{ needs.check.outputs.version }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$TITLE" --notes-file out/notes.md out/files/*

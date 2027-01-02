@@ -5,7 +5,8 @@
 사람과 AI 코딩 도구가 함께 읽는 안내입니다. **접속하는 쪽 Mac**에서 순서대로 실행하십시오. 조작할 Mac에는
 [Bareum Remote](https://github.com/bareum-cloud/remote/blob/main/INSTALL.ko.md)를 설치합니다.
 
-내려받을 수 있는 앱은 없습니다. 빌드에는 1분쯤 걸립니다.
+이 안내는 소스에서 빌드하는 방법입니다. 빌드에는 1분쯤 걸립니다. 설치 파일을 받아 쓰려면 [README](README.ko.md#내려받아-설치하기)를
+보십시오.
 
 ## AI 도구가 지킬 것
 
@@ -62,7 +63,7 @@ git clone https://github.com/bareum-cloud/remote-viewer.git "$HOME/bareum-build/
 cd "$HOME/bareum-build/remote-viewer"
 ```
 
-아직 저희 릴리스 태그가 없습니다. 누군가 검토한 소스를 그대로 빌드하려면 받은 커밋 해시 전체를 씁니다.
+누군가 검토한 소스를 그대로 빌드하려면 받은 커밋 해시 전체를 씁니다. 내려받는 파일과 같은 소스는 그 Release의 태그(예: `v1.4.0`)입니다.
 
 ```sh
 git checkout --detach <커밋>
@@ -204,4 +205,4 @@ bash scripts/install-viewer.sh "<이전 앱 위치>" "$applications_dir"
 | `/Applications`에 `Permission denied` | `~/Applications`를 씁니다. `sudo`를 쓰지 않습니다 |
 | 권한을 켰는데 앱이 계속 물음 | 목록에서 앱을 **−**로 지우고 다시 넣은 뒤 앱을 다시 엽니다 |
 | 상대 Mac이 응답하지 않음 | 그쪽에 Bareum Remote가 켜져 있는지, 주소에 포트가 있는지, 두 Mac이 같은 네트워크나 Tailscale 네트워크에 있는지 봅니다 |
-| macOS가 앱을 열 수 없다고 함 | 이 Mac에서 빌드한 앱에서는 나오지 않아야 합니다. 멈추고 묻습니다 |
+| macOS가 앱을 열 수 없다고 함 | 이 Mac에서 빌드한 앱에서는 나오지 않아야 합니다. 멈추고 묻습니다. 내려받은 앱이면 [README](README.ko.md#내려받아-설치하기)의 절차대로 사람이 직접 엽니다 |

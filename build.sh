@@ -38,6 +38,8 @@ staged="$stage/$APP_NAME.app"
 app="build/$APP_NAME.app"
 mkdir -p "$staged/Contents/MacOS" "$staged/Contents/Resources"
 cp "$bin_dir/CokacRemoteViewer" "$staged/Contents/MacOS/$EXECUTABLE"
+# 디버그 기록에는 빌드한 사람의 폴더 경로가 들어 있다.
+xcrun strip -S "$staged/Contents/MacOS/$EXECUTABLE"
 sed -e "s|@APP_NAME@|$APP_NAME|g" -e "s|@BUNDLE_ID@|$BUNDLE_ID|g" \
     -e "s|@DATA_FOLDER@|$DATA_FOLDER|g" -e "s|@EXECUTABLE@|$EXECUTABLE|g" \
     -e "s|@OPEN_SCHEME@|$OPEN_SCHEME|g" \

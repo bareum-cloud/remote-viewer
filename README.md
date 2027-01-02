@@ -21,9 +21,35 @@ same license (AGPL-3.0). See [Origin and changes](#origin-and-changes).
 
 The app follows your Mac’s language preferences and supports Korean and English.
 
+## Download and install
+
+Get `Bareum-Remote-Viewer-<version>-macos-arm64.dmg` from [Releases](https://github.com/bareum-cloud/remote-viewer/releases/latest). It is for a Mac with
+Apple silicon and macOS 13 or later.
+
+> [!IMPORTANT]
+> We have not joined the Apple Developer Program yet. The app is only signed ad hoc and is not notarized by Apple, so macOS warns
+> about an unidentified developer the first time you open it. Use it only if you are willing to override that warning yourself. GitHub
+> Actions builds the file from the public code of its tag in this repository, unchanged. If you are not comfortable with this,
+> [build it yourself](INSTALL.md).
+
+1. Check that the file matches `SHA256SUMS.txt` in the release: `shasum -a 256 ~/Downloads/Bareum-Remote-Viewer-<version>-macos-arm64.dmg`
+2. Open the DMG and drag **Bareum Remote Viewer** to **Applications**.
+3. Open the app once. When the warning appears, press **Done**, not **Move to Trash**.
+4. Open **System Settings → Privacy & Security**, scroll down and press **Open Anyway**. The button is there for about an hour after you
+   tried to open the app.
+5. When the warning appears again, press **Open**. After that the app opens normally.
+
+Apple explains this in [Safely open apps on your Mac](https://support.apple.com/102445). Do not turn Gatekeeper off altogether.
+
+**Update.** First make a backup with **Connect → Back Up Servers and Access Codes…** in the menu bar. Quit the app and replace it with the one
+in the new DMG. Because of the ad hoc signature, macOS sees each new version as a different app: override the warning again and allow
+Accessibility again. The new version may also be unable to read the access codes saved in the keychain, so you may have to enter them again.
+
+There is no Viewer for Windows. On Windows, connect to Bareum Remote with a web browser.
+
 ## Install
 
-There is no ready-made download. You build it from source.
+This is how to build it from source.
 
 **With an AI coding tool**, paste this on the Mac you connect from:
 
