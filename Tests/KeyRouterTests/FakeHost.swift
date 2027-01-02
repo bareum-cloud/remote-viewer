@@ -20,6 +20,7 @@ final class FakeHost {
     enum DeleteReply { case ok, hold, denied, missing, failure, disconnect, redirect(URL) }
     private let deleteReply: DeleteReply
     private var held: NWConnection?
+    private var heldAuth: [(NWConnection, Request)]?
     private let deletesOnExit: Bool
     private let authRedirect: URL?
     private let frame: URL?
@@ -70,7 +71,22 @@ final class FakeHost {
 
     func stop() {
         listener.cancel()
-        queue.async { self.held?.cancel(); self.held = nil }
+        queue.async {
+            self.held?.cancel()
+            self.held = nil
+            self.heldAuth?.forEach { connection, _ in connection.cancel() }
+            self.heldAuth = nil
+        }
+    }
+
+    func holdAuthReplies() { queue.sync { heldAuth = [] } }
+
+    func releaseAuthReplies() {
+        queue.async {
+            let replies = self.heldAuth ?? []
+            self.heldAuth = nil
+            for (connection, request) in replies { self.reply(request, to: connection) }
+        }
     }
 
     func replyToDelete() {
@@ -95,10 +111,14 @@ final class FakeHost {
                     default: break
                     }
                 }
+                if request.path == "/api/auth", self.heldAuth != nil {
+                    self.heldAuth?.append((connection, request))
+                    return
+                }
                 let wait = request.path == "/" ? delay : request.path == "/api/auth" ? self.authDelay :
                     request.path == "/api/offer" ? self.offerDelay : 0
                 self.queue.asyncAfter(deadline: .now() + wait) {
-                    connection.send(content: self.answer(request), completion: .contentProcessed { _ in connection.cancel() })
+                    self.reply(request, to: connection)
                 }
             } else if done {
                 connection.cancel()
@@ -106,6 +126,10 @@ final class FakeHost {
                 self.read(connection, all, delay)
             }
         }
+    }
+
+    private func reply(_ request: Request, to connection: NWConnection) {
+        connection.send(content: answer(request), completion: .contentProcessed { _ in connection.cancel() })
     }
 
     private static func parse(_ data: Data) -> Request? {

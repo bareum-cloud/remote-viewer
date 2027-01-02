@@ -247,7 +247,7 @@ final class AccessFormWebViewTests: XCTestCase {
             for accepted in [false, true] {
                 try setup()
                 defer { close() }
-                host.authDelay = 0.25
+                host.holdAuthReplies()
                 viewer.connect(server: server)
                 until { self.viewer.current?.loginShowing == true }
                 let code = accepted ? FakeHost.code : "wrong"
@@ -262,6 +262,8 @@ final class AccessFormWebViewTests: XCTestCase {
                 case "switch": viewer.connect(text: other.origin.absoluteString)
                 default: viewer.disconnect()
                 }
+                XCTAssertFalse(viewer.leaving.isEmpty, action)
+                host.releaseAuthReplies()
                 until { self.viewer.leaving.isEmpty }
                 XCTAssertTrue(try viewer.codes.get(server)?.rejected == !accepted, action)
                 if !accepted && action != "quit" {
@@ -278,11 +280,13 @@ final class AccessFormWebViewTests: XCTestCase {
     func testAutomaticRejectionDuringLeave() throws {
         try setup()
         defer { close() }
-        host.authDelay = 0.3
+        host.holdAuthReplies()
         try viewer.codes.put(AccessCode("wrong"), for: server)
         viewer.connect(server: server)
         until { !self.posts.isEmpty }
         viewer.disconnect()
+        XCTAssertFalse(viewer.leaving.isEmpty)
+        host.releaseAuthReplies()
         until { self.viewer.leaving.isEmpty }
         XCTAssertTrue(try viewer.codes.get(server)?.rejected == true)
         XCTAssertNil(viewer.window.attachedSheet)
