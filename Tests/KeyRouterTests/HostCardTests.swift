@@ -95,6 +95,8 @@ final class HostCardTests: XCTestCase {
         };
         const out = [], root = document.getElementById('connection');
         root.getAnimations().forEach(a => a.finish()); // 화면 밖에서는 나타나는 효과가 멈춰 있다.
+        // 입력 안내의 가상 요소를 읽기 전에 레이아웃을 갱신한다.
+        root.getBoundingClientRect();
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         while (walk.nextNode()) {
           const e = walk.currentNode.parentElement, s = getComputedStyle(e), text = walk.currentNode.data.trim();
@@ -103,7 +105,7 @@ final class HostCardTests: XCTestCase {
         for (const e of root.querySelectorAll('input,button,img')) {
           if (!shown(e)) continue;
           if (e.tagName === 'IMG') out.push('<img>');
-          if (e.placeholder && !e.value && !clear(getComputedStyle(e,'::placeholder').color)) out.push(e.placeholder);
+          if (e.matches(':placeholder-shown') && !clear(getComputedStyle(e,'::placeholder').color)) out.push(e.placeholder);
           const after = getComputedStyle(e,'::after').content;
           if (!['none','normal',''].includes(after)) out.push(JSON.parse(after));
         }
@@ -122,7 +124,18 @@ final class HostCardTests: XCTestCase {
         XCTAssertEqual(words.filter { $0 == Strings.connect }.count, button ? 1 : 0, "\(note) \(words)", line: line)
         XCTAssertFalse(words.contains(js("return connectionTitle.textContent") as? String ?? ""), "\(note) \(words)", line: line)
         for word in hostWords where word != Strings.connect {
-            XCTAssertFalse(words.contains(word), "\(note) \(words)", line: line)
+            if words.contains(word) {
+                let placeholder = js("""
+                const input = document.querySelector('#authToken');
+                return input ? JSON.stringify({
+                  shown: input.matches(':placeholder-shown'),
+                  color: getComputedStyle(input, '::placeholder').color,
+                  prefixedColor: getComputedStyle(input, '::-webkit-input-placeholder').color,
+                  inputColor: getComputedStyle(input).color
+                }) : '';
+                """) as? String ?? ""
+                XCTFail("\(note) \(words) \(placeholder)", line: line)
+            }
         }
     }
 
